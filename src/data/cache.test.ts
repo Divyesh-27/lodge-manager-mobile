@@ -46,6 +46,23 @@ describe('bookings merge', () => {
     await mergeBookings(db, [desktopRow({ id: 'a' })], T0 + 20);
     expect(await longMissingBookingIds(db, T0 + 100)).toEqual([]);
   });
+  it('keeps the local version of a row with an unsent change, and never marks it missing', async () => {
+    // A booking made offline is not in the cloud yet.
+    await upsertRows(db, 'bookings', [desktopRow({ id: 'mine', guest_name: 'Local Edit', source: 'mobile' })], T0);
+    await mergeBookings(db, [desktopRow({ id: 'mine', guest_name: 'Cloud Version' })], T0 + 10, new Set(['mine']));
+    const [row] = await loadTable<BookingRow>(db, 'bookings');
+    expect(row.guest_name).toBe('Local Edit');
+    expect(await longMissingBookingIds(db, T0 + 1000)).toEqual([]);
+  });
+
+  it('a cancelled booking is not resurrected by the refresh that follows it', async () => {
+    await mergeBookings(db, [desktopRow({ id: 'gone' })], T0);
+    await removeRow(db, 'bookings', 'gone'); // the user cancelled it
+    // The cloud still returns it until the delete is sent.
+    await mergeBookings(db, [desktopRow({ id: 'gone' })], T0 + 10, new Set(['gone']));
+    expect(await loadTable(db, 'bookings')).toEqual([]);
+  });
+
   it('an explicit DELETE event removes the row', async () => {
     await mergeBookings(db, [desktopRow({ id: 'a' })], T0);
     await removeRow(db, 'bookings', 'a');

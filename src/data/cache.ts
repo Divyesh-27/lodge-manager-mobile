@@ -41,19 +41,31 @@ export async function replaceTable(db: SqlDb, tbl: CloudTable, rows: { id: strin
  * Bookings: upsert what came back and remember when a locally known row was
  * first missing from a pull. Nothing is removed: a missing row means
  * "unknown". Phase 2 surfaces long-missing active bookings in Needs attention.
+ *
+ * `keepLocal` are ids with an unresolved local change (see
+ * outbox.unresolvedEntityIds). They are neither overwritten by the cloud
+ * version nor marked missing, so a cancel is not resurrected and an unsent
+ * edit does not disappear from the screen before it is sent.
  */
-export async function mergeBookings(db: SqlDb, rows: BookingRow[], now: number): Promise<void> {
+export async function mergeBookings(db: SqlDb, rows: BookingRow[], now: number, keepLocal: ReadonlySet<string> = new Set()): Promise<void> {
   await db.transaction(async () => {
-    await upsertRows(db, 'bookings', rows, now);
-    if (rows.length === 0) {
+    await upsertRows(
+      db,
+      'bookings',
+      rows.filter((r) => !keepLocal.has(r.id)),
+      now,
+    );
+    // Everything the cloud returned counts as present, including the rows we
+    // skipped, plus the rows holding a local change the cloud has not seen yet.
+    const present = [...new Set([...rows.map((r) => r.id), ...keepLocal])];
+    if (present.length === 0) {
       await db.run(`UPDATE cloud_cache SET missing_since = COALESCE(missing_since, ?) WHERE tbl = 'bookings'`, [now]);
       return;
     }
-    const ids = rows.map((r) => r.id);
-    const marks = ids.map(() => '?').join(',');
+    const marks = present.map(() => '?').join(',');
     await db.run(
       `UPDATE cloud_cache SET missing_since = COALESCE(missing_since, ?) WHERE tbl = 'bookings' AND id NOT IN (${marks})`,
-      [now, ...ids],
+      [now, ...present],
     );
   });
 }

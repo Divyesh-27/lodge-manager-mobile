@@ -58,7 +58,8 @@ export interface BookingRow extends Bookkeeping {
   final_amount: number | string | null;
   total_paid: number | string | null;
   identity_proof_url: string | null;
-  digital_signature_url: string | null;
+  /** Desktop-only. The phone never reads or writes signatures, so it is optional here. */
+  digital_signature_url?: string | null;
   guest_submission_id: string | null;
   id_pending?: boolean | null; // contract 2.1
   id_photo_uploaded_at?: string | null;

@@ -1,6 +1,6 @@
 import type { AdvancePayment, Booking, BookingRateSnapshot, ExtraCharge, HistoryRecord, InvoiceSettings, Room } from '@/types';
 import { DEFAULT_INVOICE_SETTINGS } from '@/types';
-import type { BookingRow, InvoiceSettingsRow, RoomRow } from './cloudRows';
+import type { BookingRow, BookingStatus, InvoiceSettingsRow, RoomRow } from './cloudRows';
 
 /**
  * Phone-side extras on a booking that the shared `Booking` type has no field
@@ -164,6 +164,81 @@ export function invoiceSettingsFromRow(row: InvoiceSettingsRow | undefined): Inv
     custom_categories: row.custom_categories ?? d.custom_categories,
     ac_to_non_ac_discount_rates: row.ac_to_non_ac_discount_rates ?? d.ac_to_non_ac_discount_rates,
     updated_at: row.updated_at ?? undefined,
+  };
+}
+
+/**
+ * Domain booking -> cloud row, the slim payload of docs/BACKEND_CONTRACT.md 2.4.
+ * Only these columns are sent. No base64 ID image, no signature, no invoice
+ * HTML — the desktop's pushBookingToCloud sends those today and the rows are
+ * rejected for it.
+ *
+ * `version` is whatever was last pulled for this row (1 for a new booking);
+ * the phone never bumps it above that, the desktop may.
+ */
+export function bookingToRow(
+  b: MobileBooking | MobileHistoryRecord,
+  opts: { deviceId: string; snapshot?: BookingRateSnapshot | null; createdBy?: string },
+): BookingRow {
+  const history = 'finalAmount' in b ? (b as MobileHistoryRecord) : null;
+  const status: BookingStatus = history ? 'COMPLETED' : b.isReservation ? 'RESERVED' : 'CHECKED_IN';
+  const snap = opts.snapshot;
+  return {
+    id: b.id,
+    status,
+    bill_no: b.billNo ?? null,
+    bill_prefix: b.billPrefix ?? null,
+    bill_date: b.billDate ?? null,
+    guest_name: b.guestName ?? null,
+    mobile: b.mobile ?? null,
+    address: b.address ?? null,
+    persons: b.persons ?? null,
+    other_persons: b.otherPersons ?? null,
+    age: b.age ?? null,
+    occupation: b.occupation ?? null,
+    identity_proof_type: b.identityProofType ?? null,
+    coming_from: b.coming ?? null,
+    going_to: b.going ?? null,
+    car_no: b.carNo ?? null,
+    car_model: b.carModel ?? null,
+    check_in: b.checkIn ?? null,
+    check_out: b.checkoutDate ?? null,
+    checkout_date: null, // derived by a trigger on the server; never sent
+    days: b.days ?? null,
+    room_nos: b.roomNos ?? [],
+    room_rates: snap ? snap.rates : null,
+    rate_mode: snap ? snap.modeId : null,
+    rate_mode_name: snap ? snap.modeName : null,
+    advance_total: b.advance ?? 0,
+    advance_payments: b.advancePayments ?? [],
+    pay_mode: b.payMode ?? null,
+    extras: b.extras ?? [],
+    discount: b.discount ?? 0,
+    discount_note: b.discountNote ?? null,
+    discount_reason: b.discountReason ?? null,
+    show_discount_on_invoice: b.showDiscountOnInvoice ?? null,
+    enable_gst_invoice: b.enableGstInvoice ?? null,
+    customer_gstin: b.customerGstin ?? null,
+    gst_rate: b.gst_rate ?? null,
+    cgst_amount: b.cgst_amount ?? null,
+    sgst_amount: b.sgst_amount ?? null,
+    total_gst: b.total_gst ?? null,
+    grand_total_with_gst: b.grand_total_with_gst ?? null,
+    final_amount: history?.finalAmount ?? null,
+    total_paid: history?.totalPaid ?? null,
+    identity_proof_url: b.identityProofUrl || null,
+    // No digital_signature_url key at all: signatures never leave the desktop,
+    // and the outbox guard refuses a payload that even mentions them.
+    guest_submission_id: null,
+    id_pending: b.idPending ?? false,
+    id_photo_uploaded_at: b.idPhotoUploadedAt ?? null,
+    cancelled_at: b.cancelledAt ?? null,
+    cancel_reason: b.cancelReason ?? null,
+    created_by: b.createdBy ?? opts.createdBy ?? null,
+    updated_at: b.updated_at ?? null,
+    version: b.version ?? 1,
+    device: opts.deviceId,
+    source: 'mobile',
   };
 }
 
