@@ -90,6 +90,10 @@ function classifyWrite(error: { code?: string; message: string }): WriteOutcome 
   const code = error.code ?? '';
   const msg = error.message || 'Unknown error';
   if (/fetch|network|timeout|socket|offline/i.test(msg) && !code) return { ok: false, retry: true, error: msg };
+  // The cloud table is older than this app: say which side has to change.
+  if (code === 'PGRST204' || /column .* does not exist/i.test(msg)) {
+    return { ok: false, retry: false, error: `The cloud bookings table is missing a column this app writes (${msg}). The desktop has to add it — see docs/BACKEND_CONTRACT.md section 2.` };
+  }
   // 42xxx undefined column/table or no privilege, 23xxx constraint, PGRSTxxx schema: sending again cannot help.
   if (/^(42|23)/.test(code) || code.startsWith('PGRST')) return { ok: false, retry: false, error: `${code}: ${msg}` };
   if (/^5\d\d$/.test(code)) return { ok: false, retry: true, error: msg };

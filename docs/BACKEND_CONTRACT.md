@@ -70,6 +70,13 @@ design and does not depend on anon access.
 
 ### 2.1 Columns to ADD to `public.bookings`
 
+> These are **blocking for Phase 2**. The phone writes them on every booking.
+> Until they exist PostgREST rejects the whole row (`PGRST204`), the write is
+> not retried, and it lands in the phone's "Needs attention" list naming the
+> missing column. The phone does not drop them to get a write through: without
+> `bill_prefix` a phone bill number could be read as a desktop one, and without
+> `room_rates` the bill would be recomputed at the current rate.
+
 | column | type | meaning |
 |---|---|---|
 | `bill_prefix` | `TEXT` | `''`/NULL for desktop bills, `'M'` for phone bills. Display is `bill_prefix + '-' + bill_no` when prefix is set (M-7), else `bill_no`. |
@@ -363,6 +370,24 @@ when it accepts one, or `status = 'discarded'`.
    `id_photo_uploaded_at`.
 
 ----------------------------------------------------------------------
+## 6a. Room holds
+
+`public.room_holds` already exists and the phone uses it as the desktop does
+(5-minute `expires_at`, one row per device, deleted on release). Two small
+additions:
+
+```sql
+-- One hold per room per device, so taking or renewing a hold is a single upsert
+-- instead of select-then-upsert.
+CREATE UNIQUE INDEX IF NOT EXISTS room_holds_room_device_idx ON public.room_holds (room_no, device_id);
+ALTER TABLE public.room_holds REPLICA IDENTITY FULL;
+```
+
+Expiry is enforced when reading on both sides; the desktop's sweep of expired
+rows (`syncEngine.ts`) stays as it is. A hold is advisory only: it stops two
+people starting the same booking, while the real protection is the overlap
+check both apps run against `bookings` before saving.
+
 ## 7. Existing tables the phone reads as they are
 
 `rooms`, `room_statuses`, `room_categories`, `room_bed_types`,
