@@ -141,16 +141,31 @@ export async function enqueue<P>(db: SqlDb, input: EnqueueInput<P>, clock: Clock
 
 /** Pending items whose retry time has come, oldest first. */
 export async function listDue(db: SqlDb, now: number = Date.now(), limit = 50): Promise<OutboxItem[]> {
+  // rowid breaks ties: two writes in the same millisecond must still go out in
+  // the order they were made, because the first one accepted wins a conflict.
   const rows = await db.query<Row>(
     `SELECT * FROM outbox WHERE status = 'pending' AND next_attempt_at <= ?
-     ORDER BY created_at, id LIMIT ?`,
+     ORDER BY created_at, rowid LIMIT ?`,
     [now, limit],
   );
   return rows.map(fromRow);
 }
 
+/**
+ * Ids of an entity with an unresolved local change (queued, being sent, or
+ * waiting in Needs attention). A pull must not overwrite these rows: the
+ * user's own unsent change stays on screen until it is sent or discarded.
+ */
+export async function unresolvedEntityIds(db: SqlDb, entity: string): Promise<Set<string>> {
+  const rows = await db.query<{ entity_id: string }>(
+    `SELECT DISTINCT entity_id FROM outbox WHERE entity = ? AND status IN ('pending', 'sending', 'needs_attention')`,
+    [entity],
+  );
+  return new Set(rows.map((r) => r.entity_id));
+}
+
 export async function listByStatus(db: SqlDb, status: OutboxStatus): Promise<OutboxItem[]> {
-  const rows = await db.query<Row>('SELECT * FROM outbox WHERE status = ? ORDER BY created_at, id', [status]);
+  const rows = await db.query<Row>('SELECT * FROM outbox WHERE status = ? ORDER BY created_at, rowid', [status]);
   return rows.map(fromRow);
 }
 

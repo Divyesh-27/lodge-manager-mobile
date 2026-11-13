@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { CloudUpload, Plus, Search } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
-import { Empty, StatusPill } from '@/components/ui';
+import { Button, Empty, StatusPill } from '@/components/ui';
 import type { MobileBooking } from '@/data/mappers';
 import { useData } from '@/data/store';
 import { formatRupees, timeOf } from '@/lib/format';
 import { useToday } from '@/lib/useToday';
+import type { BookingPrefill } from '@/screens/booking/BookingForm';
 import { normalizeToDayStr } from '@/utils/availabilityUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 
@@ -29,10 +30,11 @@ export function filterBookings(list: MobileBooking[], filter: Filter, query: str
   });
 }
 
-export function BookingsScreen() {
+export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPrefill) => void }) {
   const today = useToday();
   const bookings = useData((s) => s.bookings);
   const cacheLoaded = useData((s) => s.cacheLoaded);
+  const pendingIds = useData((s) => s.pendingBookingIds);
   const [filter, setFilter] = useState<Filter>('active');
   const [query, setQuery] = useState('');
   const [details, setDetails] = useState<MobileBooking | null>(null);
@@ -96,13 +98,26 @@ export function BookingsScreen() {
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <StatusPill state={b.isReservation ? 'reserved' : 'occupied'} />
-                    <span className="text-xs text-muted-foreground">Adv {formatRupees(b.advance)}</span>
+                    {pendingIds.includes(b.id) ? (
+                      <span className="flex items-center gap-1 text-xs font-medium text-status-reserved">
+                        <CloudUpload size={12} aria-hidden /> Pending
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Adv {formatRupees(b.advance)}</span>
+                    )}
                   </div>
                 </button>
               </li>
             ))}
           </ul>
         )}
+      </div>
+
+      {/* Primary action within thumb reach. */}
+      <div className="pb-safe border-t bg-card px-4 pt-3">
+        <Button className="mb-3 min-h-[56px] w-full" onClick={() => onNewBooking({ roomNos: [], date: today, isReservation: false })}>
+          <Plus size={20} aria-hidden /> New booking
+        </Button>
       </div>
 
       <BookingDetailsSheet booking={details} onClose={() => setDetails(null)} />

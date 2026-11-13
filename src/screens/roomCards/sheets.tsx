@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Ban, CalendarCheck, ChevronLeft, ChevronRight, ListChecks, LogIn } from 'lucide-react';
-import { Button, Sheet, SheetOption } from '@/components/ui';
+import { Button, Notice, Sheet, SheetOption } from '@/components/ui';
 import { MONTH_NAMES } from '@/lib/format';
 import type { Room } from '@/types';
 import type { RoomDayStatus } from '@/utils/roomDayStatus';
@@ -15,6 +15,7 @@ export function FreeRoomSheet({
   status,
   dateStr,
   today,
+  heldByOther = false,
   onChoose,
   onClose,
 }: {
@@ -22,14 +23,16 @@ export function FreeRoomSheet({
   status: RoomDayStatus | null;
   dateStr: string;
   today: string;
+  heldByOther?: boolean;
   onChoose: (c: FreeChoice) => void;
   onClose: () => void;
 }) {
-  const a = room && status ? freeCardActions(dateStr, today, status) : null;
+  const a = room && status ? freeCardActions(dateStr, today, status, heldByOther) : null;
   return (
     <Sheet open={!!room} onClose={onClose} title={room ? `Room ${room.roomNo} · ${formatDayLabel(dateStr)}` : ''}>
       {a && (
         <>
+          {heldByOther && <Notice tone="warn">Another device has the booking form open on this room. It frees up within five minutes.</Notice>}
           <SheetOption
             icon={<CalendarCheck size={26} />}
             title="Mark Reserved"

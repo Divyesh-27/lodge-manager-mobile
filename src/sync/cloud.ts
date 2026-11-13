@@ -1,6 +1,8 @@
 import type { RealtimeChannel, Session } from '@supabase/supabase-js';
 import { supabase, supabaseProblem } from '@/lib/supabase';
-import type { CloudTable, CloudTables } from '@/data/cloudRows';
+import type { BookingRow, CloudTable, CloudTables, RoomHoldRow } from '@/data/cloudRows';
+import { holdExpiresAt } from './holds';
+import { RETENTION_DAYS } from './constants';
 
 /**
  * The ONLY module that talks to Supabase. Everything else goes through
@@ -69,40 +71,119 @@ export async function fetchTable<T extends CloudTable>(table: T): Promise<FetchR
  * Bookings the phone keeps: every active one plus stays checked out in the
  * last `retentionDays`. `checkout_date` is null on active rows.
  */
-export async function fetchBookings(retentionDays: number, now: Date = new Date()): Promise<FetchResult<CloudTables['bookings']>> {
+export async function fetchBookings(retentionDays: number = RETENTION_DAYS, now: Date = new Date()): Promise<FetchResult<BookingRow>> {
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000).toISOString();
   const { data, error } = await client()
     .from('bookings')
     .select('*')
     .or(`status.neq.COMPLETED,status.is.null,checkout_date.gte.${cutoff}`);
   if (error) return classify(error);
-  return { ok: true, rows: (data ?? []) as CloudTables['bookings'][] };
+  return { ok: true, rows: (data ?? []) as BookingRow[] };
+}
+
+// ---------- writes ----------
+
+export type WriteOutcome = { ok: true } | { ok: false; retry: boolean; error: string };
+
+/** Network and server hiccups are retried; anything the server refuses is not. */
+function classifyWrite(error: { code?: string; message: string }): WriteOutcome {
+  const code = error.code ?? '';
+  const msg = error.message || 'Unknown error';
+  if (/fetch|network|timeout|socket|offline/i.test(msg) && !code) return { ok: false, retry: true, error: msg };
+  // The cloud table is older than this app: say which side has to change.
+  if (code === 'PGRST204' || /column .* does not exist/i.test(msg)) {
+    return { ok: false, retry: false, error: `The cloud bookings table is missing a column this app writes (${msg}). The desktop has to add it — see docs/BACKEND_CONTRACT.md section 2.` };
+  }
+  // 42xxx undefined column/table or no privilege, 23xxx constraint, PGRSTxxx schema: sending again cannot help.
+  if (/^(42|23)/.test(code) || code.startsWith('PGRST')) return { ok: false, retry: false, error: `${code}: ${msg}` };
+  if (/^5\d\d$/.test(code)) return { ok: false, retry: true, error: msg };
+  return { ok: false, retry: true, error: code ? `${code}: ${msg}` : msg };
+}
+
+/** Upsert by id: sending the same row twice cannot create a second booking. */
+export async function upsertBooking(row: BookingRow): Promise<WriteOutcome> {
+  try {
+    const { error } = await client().from('bookings').upsert(row, { onConflict: 'id' });
+    return error ? classifyWrite(error) : { ok: true };
+  } catch (e) {
+    return { ok: false, retry: true, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Only a user's cancel reaches this (PRD: Deletes). */
+export async function deleteBooking(id: string): Promise<WriteOutcome> {
+  try {
+    const { error } = await client().from('bookings').delete().eq('id', id);
+    return error ? classifyWrite(error) : { ok: true };
+  } catch (e) {
+    return { ok: false, retry: true, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// ---------- room holds ----------
+
+export async function fetchHolds(): Promise<FetchResult<RoomHoldRow>> {
+  const { data, error } = await client().from('room_holds').select('*');
+  if (error) return classify(error);
+  return { ok: true, rows: (data ?? []) as RoomHoldRow[] };
+}
+
+/** Takes or renews this device's hold on a room. One row per (room, device). */
+export async function putHold(roomNo: string, deviceId: string, now: Date = new Date()): Promise<WriteOutcome> {
+  try {
+    const { data, error: readError } = await client()
+      .from('room_holds')
+      .select('id')
+      .eq('room_no', roomNo)
+      .eq('device_id', deviceId)
+      .limit(1);
+    if (readError) return classifyWrite(readError);
+    const existing = (data ?? [])[0] as { id: string } | undefined;
+    const row = {
+      id: existing?.id ?? crypto.randomUUID(),
+      room_no: roomNo,
+      device_id: deviceId,
+      status: 'active',
+      expires_at: holdExpiresAt(now),
+    };
+    const { error } = await client().from('room_holds').upsert(row, { onConflict: 'id' });
+    return error ? classifyWrite(error) : { ok: true };
+  } catch (e) {
+    return { ok: false, retry: true, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Releases this device's hold, as the desktop's releaseRoomHold does. */
+export async function releaseHold(roomNo: string, deviceId: string): Promise<WriteOutcome> {
+  try {
+    const { error } = await client().from('room_holds').delete().eq('room_no', roomNo).eq('device_id', deviceId);
+    return error ? classifyWrite(error) : { ok: true };
+  } catch (e) {
+    return { ok: false, retry: true, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 // ---------- realtime ----------
 
+export type RealtimeTable = CloudTable | 'room_holds';
 export type ChangeEvent = 'INSERT' | 'UPDATE' | 'DELETE';
-export interface Change<T extends CloudTable = CloudTable> {
-  table: T;
+export interface Change {
+  table: RealtimeTable;
   event: ChangeEvent;
-  row: CloudTables[T] | null;
+  row: (CloudTables[CloudTable] | RoomHoldRow) | null;
   oldId: string | null;
 }
 
 export type ChannelState = 'connecting' | 'live' | 'down';
 
-export function subscribe(
-  tables: CloudTable[],
-  onChange: (c: Change) => void,
-  onState: (s: ChannelState) => void,
-): () => void {
+export function subscribe(tables: RealtimeTable[], onChange: (c: Change) => void, onState: (s: ChannelState) => void): () => void {
   if (!supabase) return () => undefined;
   const sb = supabase;
   let channel: RealtimeChannel = sb.channel(`lodge-mobile-${Math.random().toString(36).slice(2, 8)}`);
   for (const table of tables) {
     channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
       const event = payload.eventType as ChangeEvent;
-      const row = event === 'DELETE' ? null : (payload.new as CloudTables[typeof table]);
+      const row = event === 'DELETE' ? null : (payload.new as CloudTables[CloudTable]);
       const old = payload.old as { id?: string } | undefined;
       onChange({ table, event, row, oldId: old?.id ?? null });
     });

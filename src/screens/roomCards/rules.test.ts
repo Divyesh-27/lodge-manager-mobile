@@ -27,6 +27,11 @@ describe('freeCardActions', () => {
   it('a booked card has no free actions', () => {
     expect(freeCardActions(today, today, { state: 'reserved' }).reserve.enabled).toBe(false);
   });
+  it('a room another device is booking is refused, with that reason', () => {
+    const a = freeCardActions(today, today, free, true);
+    expect(a.reserve).toEqual({ enabled: false, reason: 'Another device is booking this room' });
+    expect(a.checkIn.enabled).toBe(false);
+  });
 });
 
 describe('selection', () => {
@@ -38,6 +43,7 @@ describe('selection', () => {
     expect(canSelect(today, today, { state: 'reserved' })).toBe(false);
     expect(canSelect(today, today, { state: 'occupied' })).toBe(false);
     expect(canSelect(today, today, { state: 'maintenance' })).toBe(false);
+    expect(canSelect(today, today, free, true)).toBe(false);
   });
   it('toggle adds and removes without mutating', () => {
     const a = new Set(['101']);
