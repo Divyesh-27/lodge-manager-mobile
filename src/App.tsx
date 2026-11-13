@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { BedDouble, CalendarDays, ClipboardList, Ellipsis, LayoutDashboard, Users } from 'lucide-react';
-import { BookingsScreen, CalendarScreen, DashboardScreen, RoomCardsScreen, StaffScreen } from '@/screens/placeholders';
+import { useAuth } from '@/auth/useAuth';
+import { resetData } from '@/data/store';
+import { handleBack } from '@/lib/backStack';
+import { BookingsScreen } from '@/screens/BookingsScreen';
+import { CalendarScreen } from '@/screens/CalendarScreen';
+import { DashboardScreen } from '@/screens/DashboardScreen';
 import { MoreScreen } from '@/screens/MoreScreen';
+import { NewBookingStub } from '@/screens/NewBookingStub';
+import { StaffScreen } from '@/screens/placeholders';
+import { RoomCardsScreen, type BookingPrefill } from '@/screens/roomCards/RoomCardsScreen';
+import { SignInScreen } from '@/screens/SignInScreen';
+import { startSync, stopSync } from '@/sync/engine';
 import { useSyncStatus } from '@/sync/useSyncStatus';
 import { useTheme } from '@/theme/theme';
 
@@ -18,31 +28,52 @@ const TABS: { id: TabId; label: string; Icon: typeof LayoutDashboard }[] = [
 ];
 
 export default function App() {
+  const auth = useAuth();
   const [tab, setTab] = useState<TabId>('dashboard');
+  const [newBooking, setNewBooking] = useState<BookingPrefill | null>(null);
   const sync = useSyncStatus();
   const { pref, choose } = useTheme();
 
   const tabRef = useRef(tab);
   tabRef.current = tab;
 
-  // Android back: other tab -> Dashboard; Dashboard -> leave the app.
+  // Sync runs only while signed in.
+  useEffect(() => {
+    if (auth.status === 'signedIn') {
+      void startSync();
+      return () => stopSync();
+    }
+    if (auth.status === 'signedOut') {
+      resetData();
+      setTab('dashboard');
+    }
+    return undefined;
+  }, [auth.status]);
+
+  // Android back: open sheet/mode first, then other tab -> Dashboard, then leave.
   useEffect(() => {
     const handle = CapApp.addListener('backButton', () => {
+      if (handleBack()) return;
       if (tabRef.current === 'dashboard') void CapApp.minimizeApp();
       else setTab('dashboard');
     });
     return () => void handle.then((h) => h.remove());
   }, []);
 
+  if (auth.status === 'loading') {
+    return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Starting…</div>;
+  }
+  if (auth.status !== 'signedIn') return <SignInScreen />;
+
   return (
     <div className="flex h-full flex-col">
       <main className="min-h-0 flex-1">
-        {tab === 'dashboard' && <DashboardScreen />}
-        {tab === 'rooms' && <RoomCardsScreen />}
+        {tab === 'dashboard' && <DashboardScreen sync={sync} />}
+        {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} />}
         {tab === 'calendar' && <CalendarScreen />}
         {tab === 'bookings' && <BookingsScreen />}
         {tab === 'staff' && <StaffScreen />}
-        {tab === 'more' && <MoreScreen sync={sync} theme={pref} onTheme={choose} />}
+        {tab === 'more' && <MoreScreen sync={sync} theme={pref} onTheme={choose} email={auth.email} />}
       </main>
 
       <nav className="pb-safe border-t bg-card" aria-label="Main">
@@ -69,6 +100,8 @@ export default function App() {
           })}
         </ul>
       </nav>
+
+      {newBooking && <NewBookingStub prefill={newBooking} onClose={() => setNewBooking(null)} />}
     </div>
   );
 }

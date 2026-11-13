@@ -1,0 +1,111 @@
+import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { ScreenHeader } from '@/components/Placeholder';
+import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
+import { Empty, StatusPill } from '@/components/ui';
+import type { MobileBooking } from '@/data/mappers';
+import { useData } from '@/data/store';
+import { formatRupees, timeOf } from '@/lib/format';
+import { useToday } from '@/lib/useToday';
+import { normalizeToDayStr } from '@/utils/availabilityUtils';
+import { formatDayLabel } from '@/utils/roomDayStatus';
+
+type Filter = 'active' | 'future' | 'arrivals';
+
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'active', label: 'Active' },
+  { id: 'future', label: 'Future' },
+  { id: 'arrivals', label: "Today's arrivals" },
+];
+
+export function filterBookings(list: MobileBooking[], filter: Filter, query: string, today: string): MobileBooking[] {
+  const q = query.trim().toLowerCase();
+  return list.filter((b) => {
+    if (filter === 'active' && b.isReservation) return false;
+    if (filter === 'future' && !b.isReservation) return false;
+    if (filter === 'arrivals' && normalizeToDayStr(b.checkIn) !== today) return false;
+    if (!q) return true;
+    return b.guestName.toLowerCase().includes(q) || b.mobile.includes(q) || b.roomNos.some((r) => r.toLowerCase().includes(q));
+  });
+}
+
+export function BookingsScreen() {
+  const today = useToday();
+  const bookings = useData((s) => s.bookings);
+  const cacheLoaded = useData((s) => s.cacheLoaded);
+  const [filter, setFilter] = useState<Filter>('active');
+  const [query, setQuery] = useState('');
+  const [details, setDetails] = useState<MobileBooking | null>(null);
+
+  const list = useMemo(() => filterBookings(bookings, filter, query, today), [bookings, filter, query, today]);
+
+  return (
+    <div className="flex h-full flex-col">
+      <ScreenHeader title="Bookings">
+        <div className="space-y-2 px-4 pb-3">
+          <label className="flex min-h-touch items-center gap-2 rounded-lg border bg-background px-3">
+            <Search size={18} className="text-muted-foreground" aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Name, mobile or room"
+              className="min-h-touch flex-1 bg-transparent text-base outline-none"
+              aria-label="Search bookings"
+            />
+          </label>
+          <div className="flex gap-2">
+            {FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id)}
+                aria-pressed={filter === f.id}
+                className={`min-h-[44px] flex-1 rounded-full px-3 text-sm font-semibold ${
+                  filter === f.id ? 'bg-accent text-accent-foreground' : 'bg-secondary text-secondary-foreground'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </ScreenHeader>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {!cacheLoaded ? (
+          <Empty>Loading…</Empty>
+        ) : list.length === 0 ? (
+          <Empty>{bookings.length === 0 ? 'No bookings in the last 30 days.' : 'Nothing matches.'}</Empty>
+        ) : (
+          <ul className="space-y-2">
+            {list.map((b) => (
+              <li key={b.id}>
+                <button
+                  type="button"
+                  onClick={() => setDetails(b)}
+                  className="flex min-h-[72px] w-full items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left active:bg-secondary"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-base font-semibold">{b.guestName}</div>
+                    <div className="truncate text-sm text-muted-foreground">
+                      Room {b.roomNos.join(', ')} · {formatDayLabel(normalizeToDayStr(b.checkIn))}
+                      {timeOf(b.checkIn) ? ` ${timeOf(b.checkIn)}` : ''} · {b.days} night{b.days === 1 ? '' : 's'}
+                    </div>
+                    <div className="text-sm text-muted-foreground">{b.mobile}</div>
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <StatusPill state={b.isReservation ? 'reserved' : 'occupied'} />
+                    <span className="text-xs text-muted-foreground">Adv {formatRupees(b.advance)}</span>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <BookingDetailsSheet booking={details} onClose={() => setDetails(null)} />
+    </div>
+  );
+}

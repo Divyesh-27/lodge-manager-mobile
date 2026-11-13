@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 
-export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
+export function ScreenHeader({ title, right, children }: { title: string; right?: ReactNode; children?: ReactNode }) {
   return (
     <header className="pt-safe sticky top-0 z-10 border-b bg-card/95 backdrop-blur">
       <div className="flex min-h-touch items-center justify-between px-4">
         <h1 className="text-lg font-bold">{title}</h1>
         {right}
       </div>
+      {children}
     </header>
   );
 }

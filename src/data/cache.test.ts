@@ -5,7 +5,7 @@ import { migrate } from '@/db/schema';
 import type { SqlDb } from '@/db/types';
 import type { BookingRow } from './cloudRows';
 import { clearCache, loadTable, longMissingBookingIds, mergeBookings, pruneHistory, removeRow, replaceTable, upsertRows } from './cache';
-import { desktopRow } from './mappers.test';
+import { desktopRow } from './testFixtures';
 
 let SQL: SqlJsStatic;
 let db: SqlDb;

@@ -1,7 +1,11 @@
 import type { Config } from 'tailwindcss';
 import animate from 'tailwindcss-animate';
 
-// Palette and tokens from reference/theme/tailwind.config.ts (desktop).
+// Palette and tokens from reference/theme/tailwind.config.ts (desktop). The
+// `/ <alpha-value>` form lets utilities like bg-status-reserved/10 work; the
+// desktop writes those as bg-[hsl(var(--status-reserved)/0.1)] instead.
+const c = (v: string) => `hsl(var(--${v}) / <alpha-value>)`;
+
 export default {
   darkMode: ['class'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -11,34 +15,34 @@ export default {
         sans: ['Inter', 'sans-serif'],
       },
       colors: {
-        border: 'hsl(var(--border))',
-        input: 'hsl(var(--input))',
-        ring: 'hsl(var(--ring))',
-        background: 'hsl(var(--background))',
-        foreground: 'hsl(var(--foreground))',
-        primary: { DEFAULT: 'hsl(var(--primary))', foreground: 'hsl(var(--primary-foreground))' },
-        secondary: { DEFAULT: 'hsl(var(--secondary))', foreground: 'hsl(var(--secondary-foreground))' },
-        destructive: { DEFAULT: 'hsl(var(--destructive))', foreground: 'hsl(var(--destructive-foreground))' },
-        muted: { DEFAULT: 'hsl(var(--muted))', foreground: 'hsl(var(--muted-foreground))' },
-        accent: { DEFAULT: 'hsl(var(--accent))', foreground: 'hsl(var(--accent-foreground))' },
-        popover: { DEFAULT: 'hsl(var(--popover))', foreground: 'hsl(var(--popover-foreground))' },
-        card: { DEFAULT: 'hsl(var(--card))', foreground: 'hsl(var(--card-foreground))' },
+        border: c('border'),
+        input: c('input'),
+        ring: c('ring'),
+        background: c('background'),
+        foreground: c('foreground'),
+        primary: { DEFAULT: c('primary'), foreground: c('primary-foreground') },
+        secondary: { DEFAULT: c('secondary'), foreground: c('secondary-foreground') },
+        destructive: { DEFAULT: c('destructive'), foreground: c('destructive-foreground') },
+        muted: { DEFAULT: c('muted'), foreground: c('muted-foreground') },
+        accent: { DEFAULT: c('accent'), foreground: c('accent-foreground') },
+        popover: { DEFAULT: c('popover'), foreground: c('popover-foreground') },
+        card: { DEFAULT: c('card'), foreground: c('card-foreground') },
         sidebar: {
-          DEFAULT: 'hsl(var(--sidebar-background))',
-          foreground: 'hsl(var(--sidebar-foreground))',
-          primary: 'hsl(var(--sidebar-primary))',
-          'primary-foreground': 'hsl(var(--sidebar-primary-foreground))',
-          accent: 'hsl(var(--sidebar-accent))',
-          'accent-foreground': 'hsl(var(--sidebar-accent-foreground))',
-          border: 'hsl(var(--sidebar-border))',
-          ring: 'hsl(var(--sidebar-ring))',
+          DEFAULT: c('sidebar-background'),
+          foreground: c('sidebar-foreground'),
+          primary: c('sidebar-primary'),
+          'primary-foreground': c('sidebar-primary-foreground'),
+          accent: c('sidebar-accent'),
+          'accent-foreground': c('sidebar-accent-foreground'),
+          border: c('sidebar-border'),
+          ring: c('sidebar-ring'),
         },
         status: {
-          available: 'hsl(var(--status-available))',
-          occupied: 'hsl(var(--status-occupied))',
-          reserved: 'hsl(var(--status-reserved))',
-          cleaning: 'hsl(var(--status-cleaning))',
-          maintenance: 'hsl(var(--status-maintenance))',
+          available: c('status-available'),
+          occupied: c('status-occupied'),
+          reserved: c('status-reserved'),
+          cleaning: c('status-cleaning'),
+          maintenance: c('status-maintenance'),
         },
       },
       borderRadius: {

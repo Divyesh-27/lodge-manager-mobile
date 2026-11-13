@@ -1,33 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Moon, Sun, SunMoon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { LogOut, Moon, RefreshCw, Sun, SunMoon } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { SyncChip } from '@/components/SyncChip';
+import { Button, Row, Section } from '@/components/ui';
 import { getLocalDb, type LocalDb } from '@/db';
 import { discard, enqueue, listByStatus } from '@/db/outbox';
-import { supabaseHost, supabaseProblem } from '@/lib/supabase';
+import { useData } from '@/data/store';
+import { relativeTime } from '@/lib/format';
+import { supabaseHost } from '@/lib/supabase';
+import * as cloud from '@/sync/cloud';
+import { clearLocalData, pullAll, stopSync } from '@/sync/engine';
 import type { SyncStatus } from '@/sync/useSyncStatus';
 import type { ThemePref } from '@/theme/theme';
 
 /** Phase 0 only: entity name of the on-device outbox test rows. Remove with the dev section in Phase 2. */
 const DEV_TEST_ENTITY = 'phase0_test';
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-touch items-center justify-between gap-4 border-b px-4 py-2 last:border-b-0">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="text-right text-sm font-medium break-all">{children}</span>
-    </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
-      <div className="overflow-hidden rounded-xl border bg-card">{children}</div>
-    </section>
-  );
-}
 
 const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'system', label: 'System', Icon: SunMoon },
@@ -35,9 +22,13 @@ const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'dark', label: 'Dark', Icon: Moon },
 ];
 
-export function MoreScreen({ sync, theme, onTheme }: { sync: SyncStatus; theme: ThemePref; onTheme: (t: ThemePref) => void }) {
+const REALTIME_LABEL = { off: 'Off', connecting: 'Connecting…', live: 'Live', down: 'Down (polling every 60 s)' };
+
+export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; theme: ThemePref; onTheme: (t: ThemePref) => void; email: string | null }) {
   const [local, setLocal] = useState<LocalDb | null>(null);
   const [devCount, setDevCount] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
+  const { lastSyncAt, pulling, pullError, realtime, missingTables } = useData();
 
   useEffect(() => {
     void getLocalDb().then(setLocal).catch(() => undefined);
@@ -58,15 +49,50 @@ export function MoreScreen({ sync, theme, onTheme }: { sync: SyncStatus; theme: 
     for (const i of items) if (i.entity === DEV_TEST_ENTITY) await discard(local.db, i.id);
   };
 
+  const signOut = async () => {
+    const n = sync.counts.pending + sync.counts.needsAttention;
+    if (n > 0 && !window.confirm(`${n} change${n === 1 ? ' has' : 's have'} not synced yet and will be lost. Sign out anyway?`)) return;
+    setSigningOut(true);
+    try {
+      stopSync();
+      await cloud.signOut();
+      await clearLocalData();
+      if (local) await local.db.run('DELETE FROM outbox');
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col">
       <ScreenHeader title="More" right={<SyncChip chip={sync.chip} />} />
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
-        <Section title="Sync">
-          <Row label="Status"><SyncChip chip={sync.chip} /></Row>
-          <Row label="Last sync">{sync.lastSyncAt ? new Date(sync.lastSyncAt).toLocaleString() : 'Never (sync arrives in Phase 1)'}</Row>
+        <Section
+          title="Sync"
+          action={
+            <button type="button" onClick={() => void pullAll()} disabled={pulling || !sync.online} className="flex min-h-touch items-center gap-1 px-2 text-sm font-semibold text-accent disabled:opacity-40">
+              <RefreshCw size={16} className={pulling ? 'animate-spin' : ''} aria-hidden /> {pulling ? 'Syncing…' : 'Sync now'}
+            </button>
+          }
+        >
+          <Row label="Status">
+            <SyncChip chip={sync.chip} />
+          </Row>
+          <Row label="Last sync">{lastSyncAt ? relativeTime(lastSyncAt) : 'Never'}</Row>
+          <Row label="Live updates">{REALTIME_LABEL[realtime]}</Row>
+          {pullError && <Row label="Last error">{pullError}</Row>}
           <Row label="Needs attention">{sync.counts.needsAttention}</Row>
-          <Row label="Supabase">{supabaseProblem ? `Not configured — ${supabaseProblem}` : `${supabaseHost} (not signed in)`}</Row>
+          {missingTables.length > 0 && <Row label="Not synced yet">{missingTables.join(', ')} (backend pending)</Row>}
+          <Row label="Server">{supabaseHost}</Row>
+        </Section>
+
+        <Section title="Account">
+          <Row label="Signed in as">{email ?? '-'}</Row>
+          <div className="p-2">
+            <Button variant="outline" className="w-full" onClick={() => void signOut()} disabled={signingOut}>
+              <LogOut size={18} aria-hidden /> {signingOut ? 'Signing out…' : 'Sign out'}
+            </Button>
+          </div>
         </Section>
 
         <Section title="Appearance">
@@ -99,16 +125,12 @@ export function MoreScreen({ sync, theme, onTheme }: { sync: SyncStatus; theme: 
         <Section title="Phase 0 outbox test">
           <Row label="Test items queued">{devCount}</Row>
           <div className="grid grid-cols-2 gap-2 p-2">
-            <button type="button" onClick={addTest} className="min-h-touch rounded-lg bg-primary text-sm font-semibold text-primary-foreground">
-              Queue test item
-            </button>
-            <button type="button" onClick={clearTests} className="min-h-touch rounded-lg bg-secondary text-sm font-semibold text-secondary-foreground">
+            <Button onClick={() => void addTest()}>Queue test item</Button>
+            <Button variant="secondary" onClick={() => void clearTests()}>
               Clear test items
-            </button>
+            </Button>
           </div>
-          <p className="px-4 pb-3 text-xs text-muted-foreground">
-            Queue an item, force-stop the app or reboot, and reopen: the count should still be there.
-          </p>
+          <p className="px-4 pb-3 text-xs text-muted-foreground">Queue an item, force-stop the app or reboot, and reopen: the count should still be there.</p>
         </Section>
       </div>
     </div>
