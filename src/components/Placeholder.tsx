@@ -1,0 +1,26 @@
+import type { ReactNode } from 'react';
+
+export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
+  return (
+    <header className="pt-safe sticky top-0 z-10 border-b bg-card/95 backdrop-blur">
+      <div className="flex min-h-touch items-center justify-between px-4">
+        <h1 className="text-lg font-bold">{title}</h1>
+        {right}
+      </div>
+    </header>
+  );
+}
+
+export function Placeholder({ title, phase, children }: { title: string; phase: number; children?: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col">
+      <ScreenHeader title={title} />
+      <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+          {title} arrives in Phase {phase}.
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
