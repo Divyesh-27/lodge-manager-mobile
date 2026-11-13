@@ -31,3 +31,12 @@ Android companion app (Capacitor) to the desktop Lodge Manager. Full spec:
   `reference/logic`.
 - `src/db/` — local SQLite (outbox, meta). `src/sync/` — sync status.
 - `src/lib/supabase.ts` — Supabase client (URL + publishable key from `.env`).
+
+## Build
+
+- `npx tsc --noEmit`, `npm test`, `npm run build`, `npx cap sync android`.
+- Debug APK (Windows, PowerShell): set `JAVA_HOME` to a JDK 21 (Android
+  Studio's `jbr` folder works), then `cd android; .\gradlew.bat assembleDebug`.
+  Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
+- `android/local.properties` (sdk.dir) is machine-local and git-ignored.
+- Manifest: portrait only, `allowBackup=false` (guest data stays off cloud backups).
