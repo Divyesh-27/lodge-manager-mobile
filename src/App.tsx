@@ -9,7 +9,7 @@ import { BookingsScreen } from '@/screens/BookingsScreen';
 import { CalendarScreen } from '@/screens/CalendarScreen';
 import { DashboardScreen } from '@/screens/DashboardScreen';
 import { MoreScreen } from '@/screens/MoreScreen';
-import { StaffScreen } from '@/screens/placeholders';
+import { StaffScreen } from '@/screens/staff/StaffScreen';
 import { RoomCardsScreen } from '@/screens/roomCards/RoomCardsScreen';
 import { SignInScreen } from '@/screens/SignInScreen';
 import { startSync, stopSync } from '@/sync/engine';

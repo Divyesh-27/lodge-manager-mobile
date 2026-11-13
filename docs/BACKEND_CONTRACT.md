@@ -189,8 +189,29 @@ The phone writes these from Admin (Phase 5) with the same shapes.
 The desktop keeps the whole staff module in local JSON and pushes only
 the legacy `staff` / `staff_logs`. The phone needs the real records, since
 it runs the same `salaryCycleUtils` on them. Column names are the
-snake_case of `src/types/index.ts`. Until these exist the Staff tab shows
-"Staff not synced yet".
+snake_case of `src/types/index.ts`.
+
+> **Blocking for Phase 3.** The phone's staff screen is built and tested
+> but stays empty and read-only until ALL of `staff_roles`, `shifts`,
+> `employees`, `attendance`, `salary_advances`, `borrows`,
+> `salary_adjustments` and `salary_payments` exist. `salary_payments` is
+> part of that list even though the phone never writes it: without it the
+> phone cannot tell which cycles are already paid, and it refuses to touch
+> a paid cycle (see below).
+>
+> **Two rules the phone deliberately does not copy.** On the desktop,
+> marking attendance inside an already paid cycle creates an
+> `auto_attendance_change` adjustment, and backdating an advance into one
+> creates a `late_advance` adjustment and marks the advance Settled
+> (`useStore.markAttendance`, `useStore.addSalaryAdvance`). Rather than
+> keep a second copy of that money rule, the phone refuses both and tells
+> the user to do it on the desktop. Everything else uses the shared
+> functions unchanged. If you would rather the phone handled these, the
+> desktop should expose the rule (or accept a plain row and generate the
+> adjustment itself on import) and I will wire it up.
+>
+> The phone writes only `attendance`, `salary_advances` and `borrows`. It
+> never writes employees, shifts, roles, adjustments or payments.
 
 No `aadhaar_last4` and no `address` in the cloud.
 

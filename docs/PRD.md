@@ -113,6 +113,12 @@ More)
    deductions, advances, debt, payable). Shifts displayed. (v2) Salary
    payout and slips, add and edit employee, final settlement: same rules
    as the desktop. No Aadhaar.
+   Phase 3 decisions: a cycle that is still running shows no payable
+   figure, because the desktop only ever pays a cycle that has ended.
+   Marking attendance or backdating an advance into an already PAID cycle
+   is refused on the phone and pointed at the desktop, because the desktop
+   generates a salary adjustment for those and the phone must not keep a
+   second copy of that rule.
 9. More: sync chip (Synced, Pending N, Offline, Needs attention N), the
    Needs attention list with resolve actions, last sync, app version,
    check for updates, sign out.
