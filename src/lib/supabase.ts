@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { sessionStorage } from './sessionStorage';
 import { checkPublishableKey } from './supabaseKey';
 
 const url = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
@@ -14,14 +15,19 @@ export const supabaseProblem: string | null = !url
     : null;
 
 /**
- * Phase 0: the client exists but nothing signs in and nothing is fetched.
- * Session persistence is off until Phase 1 moves it to secure storage.
- * Typed with generated types once `npm run gen:types` has been run.
+ * The one Supabase client. Only src/sync/cloud.ts may call it; screens never
+ * import this file. The session is kept in secure storage (sessionStorage.ts).
  */
 export const supabase: SupabaseClient | null = supabaseProblem
   ? null
   : createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      auth: {
+        storage: sessionStorage,
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+      },
+      realtime: { params: { eventsPerSecond: 2 } },
     });
 
 export const supabaseHost = (() => {

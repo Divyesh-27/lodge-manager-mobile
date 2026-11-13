@@ -61,10 +61,12 @@ const notify = () => listeners.forEach((fn) => fn());
 // ---------- privacy guard ----------
 
 /**
- * Keys that must never reach the outbox (and so never the cloud): ID images,
- * signatures, photos, Aadhaar. Only the ID proof TYPE is allowed.
+ * Keys that must never reach the outbox (and so never the cloud): the ID
+ * image itself (base64), signatures, photos, Aadhaar. The ID proof TYPE and
+ * the storage PATH of an uploaded ID photo (`identity_proof_url`) are allowed
+ * (PRD: ID PHOTO PIPELINE).
  */
-const FORBIDDEN_KEY = /^(identityproof(url)?|identity_proof(_url)?|digitalsignature(url)?|digital_signature(_url)?|photo.*|.*aadhaar.*|.*aadhar.*|signature.*|idimage.*|id_image.*)$/i;
+const FORBIDDEN_KEY = /^(identityproof|identity_proof|digitalsignature(url)?|digital_signature(_url)?|photo.*|.*aadhaar.*|.*aadhar.*|signature.*|idimage.*|id_image.*|.*base64.*)$/i;
 
 export function findForbiddenKey(value: unknown, path = ''): string | null {
   if (Array.isArray(value)) {

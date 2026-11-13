@@ -33,6 +33,18 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_outbox_due ON outbox (status, next_attempt_at);
   CREATE INDEX IF NOT EXISTS idx_outbox_entity ON outbox (entity, entity_id);
   `,
+  // 2: offline cache of cloud rows (see src/data/cache.ts)
+  `
+  CREATE TABLE IF NOT EXISTS cloud_cache (
+    tbl           TEXT NOT NULL,
+    id            TEXT NOT NULL,
+    row           TEXT NOT NULL,                  -- JSON, the cloud row as pulled
+    updated_at    TEXT,
+    pulled_at     INTEGER NOT NULL,               -- epoch ms of the last pull/event that touched it
+    missing_since INTEGER,                        -- epoch ms when first absent from a pull (bookings only)
+    PRIMARY KEY (tbl, id)
+  );
+  `,
 ];
 
 export async function getMeta(db: SqlDb, key: string): Promise<string | null> {

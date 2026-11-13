@@ -75,12 +75,15 @@ describe('outbox', () => {
     await expect(enqueue(db, { id: '3', entity: 'booking', entityId: entityId(1), op: 'insert', payload: {} }, clock)).rejects.toThrow(/UUID/);
   });
 
-  it('refuses ID images, signatures and Aadhaar but allows the ID proof type', async () => {
+  it('refuses the ID image, signatures and Aadhaar but allows the ID proof type and the storage path', async () => {
     const base = { entity: 'booking', entityId: entityId(1), op: 'insert' as const };
     await expect(enqueue(db, { ...base, payload: { identityProof: 'data:image/png;base64,…' } }, clock)).rejects.toThrow(/identityProof/);
+    await expect(enqueue(db, { ...base, payload: { identity_proof: 'data:…' } }, clock)).rejects.toThrow(/identity_proof/);
     await expect(enqueue(db, { ...base, payload: { guest: { digital_signature_url: 'x' } } }, clock)).rejects.toThrow(/digital_signature_url/);
     await expect(enqueue(db, { ...base, payload: { aadhaarLast4: '1234' } }, clock)).rejects.toThrow(/aadhaar/i);
-    await expect(enqueue(db, { ...base, payload: { identityProofType: 'Driving Licence', identity_proof_type: 'PAN Card' } }, clock)).resolves.toBeTruthy();
+    await expect(
+      enqueue(db, { ...base, payload: { identityProofType: 'Driving Licence', identity_proof_type: 'PAN Card', identity_proof_url: 'bookings/x/id.jpg' } }, clock),
+    ).resolves.toBeTruthy();
     expect(findForbiddenKey([{ ok: 1 }, { photoUrl: 'x' }])).toBe('[1].photoUrl');
   });
 
