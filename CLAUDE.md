@@ -6,16 +6,27 @@ Android companion app (Capacitor) to the desktop Lodge Manager. Full spec:
 ## Rules
 
 - The desktop SQLite database is the permanent master. Supabase is a
-  temporary sync bridge. The phone is a client.
+  temporary sync bridge. The phone is an offline-first client.
 - Offline-first. Every write is saved locally first, then queued.
-- No Aadhaar, ID images, signatures or photos on the phone or in the cloud.
-  Collect the ID proof TYPE only.
+- ID photos are allowed only under the ID PHOTO PIPELINE in the PRD
+  (private bucket, signed links, storage path only in rows). Signatures
+  are not. No Aadhaar numbers on the phone or in the cloud.
 - The Supabase schema is owned by the desktop repo. This app never
-  creates or alters tables. Generate types with supabase gen types.
-- Reuse the pure logic in reference/logic (roomDayStatus,
-  availabilityUtils, dateUtils, rateModeUtils) unchanged. Never write a
-  second availability rule.
-- Dates use local time, shown as DD-MM-YYYY. Amounts are in rupees.
+  creates or alters tables. Generate types with supabase gen types. What
+  the backend must add is in docs/BACKEND_CONTRACT.md.
+- Reuse the pure logic in src/shared (copied from the desktop) unchanged.
+  Never write a second availability, GST, date, rate-mode or salary rule.
+  If a rule is missing, copy it from the desktop and add tests.
+- Money: GST and billing use the desktop's exact round2 float arithmetic,
+  tested against desktop-computed fixtures. Integer paise only where the
+  desktop already uses it (salary). Show rupees.
+- Dates use local time, shown as DD-MM-YYYY.
+- Never bump a row's version above what was last pulled. Mobile writes
+  carry source = 'mobile' and the device id.
+- Every Supabase call goes through src/sync/cloud.ts.
+- No role gating: any signed-in staff user sees everything.
+- The desktop CODE is the truth. MOBILE_APP_SOURCE_OF_TRUTH.md in the
+  desktop repo is stale; don't follow it.
 - The app holds only the Supabase URL and the publishable key. No
   service_role key, no secrets in the repo. .env stays out of git.
 - No paid services. Don't push, tag or publish unless I ask.

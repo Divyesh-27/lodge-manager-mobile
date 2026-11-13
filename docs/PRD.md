@@ -1,43 +1,96 @@
-=== PRD: LODGE MANAGER MOBILE v1 ===
+=== PRD: LODGE MANAGER MOBILE v2 ===
+
+Revision history
+- v1 (13-11-2026): companion app, three roles, no billing.
+- v2 (13-11-2026): full parity with the desktop, one user, ID photos
+  allowed under a pipeline, "M-" bill numbers, PDFs shared from the phone.
+  Changes from v1 are marked (v2).
 
 PURPOSE
-A companion to the desktop Lodge Manager for the owner, the manager and the
-front desk. It shows the rooms, creates bookings on the go, and handles
-staff attendance and advances. The desktop does billing, checkout and
-printing. Target device: iQOO phone, 6.7 inch, Android.
+A phone version of the desktop Lodge Manager for Hotel Mauli. (v2) One main
+user: the owner's uncle, on a Vivo V30 (about 6.78 inch, portrait). It does
+everything the desktop does: rooms, bookings, billing and checkout, GST,
+history, revenue, admin, staff and salary, the guest-form inbox. The
+desktop's SQLite database stays the permanent master.
 
 RULES (go into CLAUDE.md)
 - The desktop SQLite database is the permanent master. Supabase is a
-  temporary sync bridge. The phone is a client.
+  temporary sync bridge. The phone is an offline-first client.
 - Offline-first. Every write is saved locally first, then queued.
-- No Aadhaar, ID images, signatures or photos on the phone or in the cloud.
-  Collect the ID proof TYPE only.
+- (v2) ID photos ARE allowed on the phone, only under the ID PHOTO
+  PIPELINE below. Signatures are not. The Aadhaar vault stays on the
+  desktop; no Aadhaar numbers on the phone or in the cloud.
 - The Supabase schema is owned by the desktop repo. This app never
   creates or alters tables. Generate types with supabase gen types.
-- Reuse the pure logic in reference/logic (roomDayStatus,
-  availabilityUtils, dateUtils, rateModeUtils) unchanged. Never write a
-  second availability rule.
-- Dates use local time, shown as DD-MM-YYYY. Amounts are in rupees.
+  What the backend must add is listed in docs/BACKEND_CONTRACT.md.
+- Reuse the pure logic in src/shared (copied from the desktop) unchanged.
+  Never write a second availability, GST, date, rate-mode or salary rule.
+  If a rule is missing, copy it from the desktop and add tests rather
+  than inventing it.
+- (v2) Money: GST and billing match the desktop's exact round2 float
+  arithmetic, proven with tests against desktop-computed fixtures. Integer
+  paise only where the desktop already uses it (salary). Show rupees.
+- Dates use local time, shown as DD-MM-YYYY.
 - The app holds only the Supabase URL and the publishable key. No
   service_role key, no secrets in the repo. .env stays out of git.
+- (v2) Never bump a row's version above what was last pulled. Mobile
+  writes carry source = 'mobile' and the device id.
+- Every Supabase call goes through one module (src/sync/cloud.ts).
 - No paid services. Don't push, tag or publish unless I ask.
 - Read the relevant files and report in a few lines before coding. Say
   plainly what you did not run or test.
 
+SOURCE OF TRUTH (v2)
+The desktop CODE is the truth, not its documents:
+- Availability: src/utils/availabilityUtils.ts, roomDayStatus.ts.
+- Rate modes and locked rates: src/utils/rateModeUtils.ts.
+- GST: src/utils/gstUtils.ts (slab on per-night tariff per room, round2).
+- Checkout total: BillingModal.tsx (grandTotal + extras; stored GST
+  fields reused when present).
+- Bill numbers: useStore.getNextBillNumber (per local day, reset to 1).
+- Salary: src/utils/salaryCycleUtils.ts, salarySlipUtils.ts.
+- Room holds: src/lib/supabaseBridge.ts (5-minute expiry).
+- Invoice layout: src/utils/pdfUtils.ts, printAdvanceReceipt.ts.
+- Colours and fonts: src/index.css tokens, copied to reference/theme.
+- AC to Non-AC discount: Registration.tsx using
+  invoiceSettings.ac_to_non_ac_discount_rates.
+MOBILE_APP_SOURCE_OF_TRUTH.md in the desktop repo is STALE (wrong status
+colours, wrong AC-to-Non-AC amounts). Do not follow it.
+
+ROLES (v2)
+No role restrictions. Any signed-in staff account sees and can do
+everything. The desktop's app_roles are not used for gating on the phone.
+
 SCREENS (bottom tabs: Dashboard, Room Cards, Calendar, Bookings, Staff,
 More)
 1. Sign-in: Supabase email and password. The session is kept in secure
-   storage. An optional app lock (fingerprint or PIN).
+   storage (Android Keystore-backed). An optional app lock (fingerprint
+   or PIN).
 2. Dashboard: counts (Occupied, Reserved, Available, Cleaning,
    Maintenance), rooms by category, the active rate mode and its rates.
-3. Room Cards: one day at a time, a card for every room. Colours: green
-   free, blue reserved, red occupied, orange maintenance. Swipe left for
-   the next day and right for the previous day. A swipe must start at
-   least 24 dp from the screen edge so it doesn't clash with Android's
-   back gesture. Also prev/next buttons, a Today button, and a month
-   picker opened from the month title. A three-finger swipe is optional
-   and only where the OS lets it through. Free card, future date: new
-   reservation. Today: check-in. Past: disabled. Booked card: details.
+   Shows "Rates not synced yet" until the backend has rate modes.
+3. Room Cards: one day at a time, a card for every room. Colours from the
+   desktop tokens: green free, blue reserved, red occupied, purple
+   cleaning, orange maintenance. Swipe left for the next day and right
+   for the previous day. A swipe must start at least 24 dp from the
+   screen edge so it doesn't clash with Android's back gesture. Also
+   prev/next buttons, a Today button, and a month picker opened from the
+   month title. Past dates are disabled. Booked cards open the details.
+   (v2) Tapping a FREE card opens a bottom sheet with four large options:
+     1. Mark Reserved: open the booking form prefilled with this room and
+        the selected date, reservation ON.
+     2. Mark Checked In: the same, reservation OFF. Disabled on a future
+        date, with a short reason shown.
+     3. Choose Multiple: enter selection mode.
+     4. Nothing: close the sheet, change nothing.
+   (v2) Selection mode: tap free rooms to select or deselect, with a clear
+   checked state. Reserved, occupied, maintenance and cleaning cards can't
+   be selected. A bottom bar shows "N rooms selected" with Continue as
+   Reservation, Continue as Check-In (same future-date rule) and Cancel.
+   Continue opens the booking form ONCE with every selected room and the
+   date. Selection clears on Cancel, on the Android back button and when
+   the day changes. The overlap check runs on save for every selected
+   room. The desktop is getting the same behaviour; the two must match.
 4. Calendar: room rows by day columns for the month, scrolling sideways
    with the room column fixed. Coloured bars span every day of a stay,
    even if the guest hasn't checked in. Tapping a bar opens the booking
@@ -45,29 +98,85 @@ More)
 5. Bookings: search by name, mobile or room. Filters Active, Future and
    Today's arrivals.
 6. New booking (reservation or check-in): the desktop's fields without
-   the ID photo or signature. Rooms show the active mode's rate. The
-   booking saves the locked nightly rates. The ID is flagged "pending"
-   for the desktop. A room hold is created while the form is open.
-7. Booking details: edit contact, notes and add an advance. Convert a
-   reservation to a check-in, or cancel it (needs a reason). No checkout,
-   billing or printing.
-8. Staff (role-gated): attendance on a grid with Present by default, and
-   a popup with Present, Absent, Half Day plus Unmark. Advances and
-   borrows with backdating. A read-only salary summary for the cycle
-   (earned, deductions, advances, debt, payable) published by the
-   desktop. Shifts displayed. No add or edit employee, no payout, no
-   Aadhaar.
+   the signature. Rooms show the active mode's rate. The booking saves
+   the locked nightly rates. (v2) The ID photo is optional and follows
+   the ID PHOTO PIPELINE; the booking is flagged "ID pending" until the
+   desktop claims it. A room hold is created while the form is open. The
+   advance receipt is offered as a PDF, never printed automatically.
+7. Booking details: edit guest details, notes, add an advance. Convert a
+   reservation to a check-in, or cancel it (needs a reason). (v2)
+   Checkout and billing from here, see BILLING.
+8. Staff: attendance on a grid with Present by default (an unmarked day
+   never counts as absent), and a popup with Present, Absent, Half Day
+   plus Unmark. Advances and borrows with backdating. The cycle summary
+   computed on the phone with the desktop's salaryCycleUtils (earned,
+   deductions, advances, debt, payable). Shifts displayed. (v2) Salary
+   payout and slips, add and edit employee, final settlement: same rules
+   as the desktop. No Aadhaar.
 9. More: sync chip (Synced, Pending N, Offline, Needs attention N), the
    Needs attention list with resolve actions, last sync, app version,
    check for updates, sign out.
+10. (v2) Billing: checkout with GST, discounts, extras, advances; the A4
+   PDF; History with search and date range; re-share a past bill.
+11. (v2) Revenue: the desktop's metrics (total, cash, online) by day,
+   month, custom range.
+12. (v2) Admin: rooms (add, edit, delete, maintenance), categories and
+   bed types, rate modes and per-mode rates, invoice and GST settings,
+   users.
+13. (v2) Guest-form inbox: submissions from the guest form, accept one
+   and turn it into a booking (prefilled form), or discard it.
+
+ID PHOTO PIPELINE (v2)
+- Taken in the app, compressed to about 1600 px on the long side and
+  under 500 KB, uploaded to the PRIVATE Supabase bucket identity-proofs
+  under bookings/<booking_id>/id.jpg, reached only through signed links.
+- The booking carries an "ID pending" flag until the desktop claims it.
+- The phone deletes its local copy only after the upload is confirmed.
+- The desktop imports it into the vault, then deletes the cloud copy.
+  That desktop work does not exist yet; the phone side is built to the
+  contract in docs/BACKEND_CONTRACT.md.
+- Unclaimed photos expire after 7 days. The phone shows "ID photo
+  expired, capture again at the desk" instead of a broken image.
+- If the bucket is public or missing, refuse to upload and show a clear
+  message. Never fall back to a public link.
+- The photo never goes into the bookings row or the outbox payload; only
+  the storage path does.
+
+BILL NUMBERS (v2)
+- The phone issues its own numbers with an "M-" prefix (M-1, M-2 ...),
+  counted per local day like the desktop's (reset to 1 each day). It
+  never uses or advances the desktop's counter, so offline billing is
+  safe and no number can collide. The prefix shows on the bill and in
+  History. Advance receipt ids follow the desktop pattern
+  ADV-<billDate>-<billNo>-<n> with the prefixed bill number.
+
+PRINTING AND SHARING (v2)
+- Bills, advance receipts and salary slips are generated as A4 PDFs on
+  the phone, using the desktop's invoice layout and GST rules. Primary
+  action: share the PDF (WhatsApp appears in Android's share sheet).
+  Secondary: Android's print dialog, for a Wi-Fi printer. Nothing ever
+  prints automatically. A payout never prints by itself.
+
+UI FOR ONE-HANDED PHONE USE (v2)
+- Match the desktop palette and fonts exactly, from reference/theme.
+  Large text, touch targets at least 48 dp, generous spacing, no emojis,
+  no generic AI look. Simple over clever.
+- Primary actions sit in the lower half of the screen, within thumb
+  reach. Long forms are stepped, not one endless scroll. Dialogs only
+  where a decision is unavoidable, with sheets elsewhere.
+- Every screen opens in under 300 ms with 25 rooms and a year of
+  history. Long lists (history, attendance) are virtualised.
+- Where the backend is missing something, show a clear "not synced yet"
+  state, never fake data.
 
 SYNC AND OFFLINE
 - Outbox in SQLite, which must survive an app kill, a reboot and storage
   pressure. Retry with backoff. Writes are idempotent through
   client-generated UUIDs. Never use array indexes as ids.
-- Pull: realtime plus a pull on app foreground plus a 60-second fallback
-  poll while the app is open. No polling in the background. Echoes of the
-  device's own writes never cause another write.
+- Pull: realtime plus a pull on app foreground, on reconnect, plus a
+  60-second fallback poll while the app is open. No polling in the
+  background. Echoes of the device's own writes never cause another
+  write.
 - Conflicts: the desktop wins. Before sending, check the cached state. On
   reconnect, refresh first and re-check every outbox item against fresh
   data and against the other outbox items. A conflict goes to "Needs
@@ -79,32 +188,33 @@ SYNC AND OFFLINE
   delete events.
 - Deletes: only a user's cancel syncs as a delete. A row missing from the
   cloud means "unknown", never "deleted", so the 30-day cloud cleanup can
-  never remove local data.
+  never remove local data. An explicit realtime DELETE event is applied.
 - Retention on the phone: all current and future reservations plus the
-  last 30 days. Older history stays on the desktop.
+  last 30 days of history. Older history stays on the desktop.
 - Rates: read the active rate mode and each room's rate per mode. The
   desktop adopts a booking's locked rates when it imports it.
 
-ROLES AND SECURITY
-- Supabase Auth users from the staff allowlist, with the desktop's three
-  roles. Each role's permissions come from the desktop. The app hides
-  what a role can't use.
-- Every table is staff-only through RLS. Storage is private with signed
-  links.
+SECURITY
+- Supabase Auth users from the staff allowlist. Every table is staff-only
+  through RLS (authenticated users present in the allowlist). Storage is
+  private with signed links. Today Supabase is still open to anyone with
+  the app key; the desktop repo owns the schema and the fix. Build
+  against the intended staff-only design and never weaken security to
+  make something work.
 - Sign-out warns if the outbox isn't empty and clears the cache when it
   completes.
 
 BACKEND AND DESKTOP WORK THAT MOBILE DEPENDS ON
-Staff-only rewrite of the migrations. Desktop sign-in for sync. Slim
-booking payload that includes the locked rates. The realtime delete fix.
-Staff tables (employees with limited fields, attendance, advances,
-borrows, shifts, cycle summaries). Rate modes and per-mode rates. A
-desktop importer that validates mobile bookings.
+See docs/BACKEND_CONTRACT.md. In short: staff-only RLS and an allowlist;
+the slim booking payload (no base64, with locked rates, bill prefix, ID
+pending flag); staff and salary tables; rate modes and per-mode rates;
+guest_submissions; signed links and the ID photo claim; realtime on the
+new tables.
 
 NON-FUNCTIONAL
-Any screen opens in under 300 ms with 25 rooms. Cold start under 3 s.
-Touch targets at least 48 dp. Portrait only. Light and dark theme using
-the desktop's colours. APK under 30 MB.
+Any screen opens in under 300 ms with 25 rooms and a year of history.
+Cold start under 3 s. Touch targets at least 48 dp. Portrait only. Light
+and dark theme using the desktop's colours. APK under 30 MB.
 
 RELEASE
 A sideloaded APK first. A public releases-only repo that holds the APK
@@ -113,32 +223,27 @@ downloads the APK and opens the Android installer. Create the signing
 keystore once, back it up in two places, never put it in the repo. Play
 Store later and optional.
 
-OUT OF SCOPE FOR v1
-Billing, checkout, PDF and printing. Revenue. GST invoices. Admin (rooms,
-rates, users). Staff add, edit and payout. The Aadhaar vault. The guest
-form inbox. iOS. Play Store.
+OUT OF SCOPE (v2)
+iOS and the Play Store only.
 
 PHASES AND "DONE WHEN"
 0. Shell: tabs, theme, local database and outbox, the shared logic
    copied in with passing tests, Supabase client with no sign-in yet,
-   debug APK on the phone.
-1. Read-only: sign-in, roles, pull, Dashboard, Room Cards, Calendar,
-   Bookings, offline cache. Done when the screens match the desktop for
-   the same day.
-2. Bookings: new booking, holds, overlap checks, outbox, conflicts,
-   convert and cancel. Done when two devices can't double-book.
-3. Staff: attendance, advances, borrows, summary. Done when the desktop
+   debug APK on the phone. DONE 13-11-2026.
+1. Read-only: sign-in, pull, Dashboard, Room Cards (with the free-card
+   sheet and selection mode), Calendar, Bookings, offline cache. Done
+   when the phone matches the desktop for a day.
+2. Bookings: new reservation, check-in, room holds, overlap checks,
+   outbox, conflicts, convert, cancel. Done when two devices cannot
+   double-book.
+3. Staff: attendance (unmarked never counts as absent), advances and
+   borrows with backdating, the cycle summary. Done when the desktop
    shows the phone's entries and the payout maths is unchanged.
-4. Hardening and release: sync tests (loops, duplicates, conflicts, long
-   offline), signing, the update check, a release candidate.
-
-PHASE 0 DELIVERABLES
-Vite, React, TypeScript, Tailwind with the palette from reference/theme,
-Capacitor Android (app id com.hotelmauli.lodgemanager, app name
-Hotel Mauli), the bottom-tab shell with placeholder screens, light and
-dark theme, SQLite via @capacitor-community/sqlite with an outbox table
-and the sync chip (no network yet), the Supabase client reading
-VITE_SUPABASE_URL and the publishable key from .env, a committed
-.env.example, the reference logic copied into src/shared with vitest
-tests (include the multi-day reservation and overlap cases), small
-commits with no remote.
+4. Billing: checkout, GST, discounts, extras, the A4 PDF, share and
+   print, History. Done when a phone bill matches the desktop's for the
+   same booking, to the rupee.
+5. The rest: salary payout and slips, revenue, Admin, the guest-form
+   inbox, the ID photo pipeline.
+6. Hardening and release: sync tests (loops, duplicates, conflicts, long
+   offline), the signing keystore, the in-app update check, a release
+   candidate.
