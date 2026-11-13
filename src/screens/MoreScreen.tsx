@@ -1,20 +1,17 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Moon, RefreshCw, Sun, SunMoon } from 'lucide-react';
+import { ChevronRight, LogOut, Moon, RefreshCw, Sun, SunMoon, TriangleAlert } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { SyncChip } from '@/components/SyncChip';
 import { Button, Row, Section } from '@/components/ui';
 import { getLocalDb, type LocalDb } from '@/db';
-import { discard, enqueue, listByStatus } from '@/db/outbox';
 import { useData } from '@/data/store';
 import { relativeTime } from '@/lib/format';
 import { supabaseHost } from '@/lib/supabase';
 import * as cloud from '@/sync/cloud';
-import { clearLocalData, pullAll, stopSync } from '@/sync/engine';
+import { clearLocalData, stopSync, syncNow } from '@/sync/engine';
 import type { SyncStatus } from '@/sync/useSyncStatus';
 import type { ThemePref } from '@/theme/theme';
-
-/** Phase 0 only: entity name of the on-device outbox test rows. Remove with the dev section in Phase 2. */
-const DEV_TEST_ENTITY = 'phase0_test';
+import { NeedsAttentionSheet } from './NeedsAttentionSheet';
 
 const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'system', label: 'System', Icon: SunMoon },
@@ -26,28 +23,13 @@ const REALTIME_LABEL = { off: 'Off', connecting: 'Connecting…', live: 'Live', 
 
 export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; theme: ThemePref; onTheme: (t: ThemePref) => void; email: string | null }) {
   const [local, setLocal] = useState<LocalDb | null>(null);
-  const [devCount, setDevCount] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
-  const { lastSyncAt, pulling, pullError, realtime, missingTables } = useData();
+  const [attentionOpen, setAttentionOpen] = useState(false);
+  const { lastSyncAt, pulling, sending, pullError, realtime, missingTables, needsAttention } = useData();
 
   useEffect(() => {
     void getLocalDb().then(setLocal).catch(() => undefined);
   }, []);
-
-  useEffect(() => {
-    if (!local) return;
-    void listByStatus(local.db, 'pending').then((items) => setDevCount(items.filter((i) => i.entity === DEV_TEST_ENTITY).length));
-  }, [local, sync.counts]);
-
-  const addTest = async () => {
-    if (!local) return;
-    await enqueue(local.db, { entity: DEV_TEST_ENTITY, entityId: crypto.randomUUID(), op: 'insert', payload: { note: 'outbox persistence test' } });
-  };
-  const clearTests = async () => {
-    if (!local) return;
-    const items = await listByStatus(local.db, 'pending');
-    for (const i of items) if (i.entity === DEV_TEST_ENTITY) await discard(local.db, i.id);
-  };
 
   const signOut = async () => {
     const n = sync.counts.pending + sync.counts.needsAttention;
@@ -63,15 +45,39 @@ export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; 
     }
   };
 
+  const busy = pulling || sending;
+
   return (
     <div className="flex h-full flex-col">
       <ScreenHeader title="More" right={<SyncChip chip={sync.chip} />} />
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
+        {needsAttention.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setAttentionOpen(true)}
+            className="flex min-h-[64px] w-full items-center gap-3 rounded-xl border border-status-maintenance/40 bg-status-maintenance/10 px-4 text-left"
+          >
+            <TriangleAlert size={22} className="text-status-maintenance" aria-hidden />
+            <span className="flex-1">
+              <span className="block text-base font-semibold">
+                {needsAttention.length} change{needsAttention.length === 1 ? '' : 's'} need attention
+              </span>
+              <span className="block text-sm text-muted-foreground">The desktop kept its version. Decide what happens to yours.</span>
+            </span>
+            <ChevronRight size={20} aria-hidden />
+          </button>
+        )}
+
         <Section
           title="Sync"
           action={
-            <button type="button" onClick={() => void pullAll()} disabled={pulling || !sync.online} className="flex min-h-touch items-center gap-1 px-2 text-sm font-semibold text-accent disabled:opacity-40">
-              <RefreshCw size={16} className={pulling ? 'animate-spin' : ''} aria-hidden /> {pulling ? 'Syncing…' : 'Sync now'}
+            <button
+              type="button"
+              onClick={() => void syncNow()}
+              disabled={busy || !sync.online}
+              className="flex min-h-touch items-center gap-1 px-2 text-sm font-semibold text-accent disabled:opacity-40"
+            >
+              <RefreshCw size={16} className={busy ? 'animate-spin' : ''} aria-hidden /> {pulling ? 'Syncing…' : sending ? 'Sending…' : 'Sync now'}
             </button>
           }
         >
@@ -81,6 +87,7 @@ export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; 
           <Row label="Last sync">{lastSyncAt ? relativeTime(lastSyncAt) : 'Never'}</Row>
           <Row label="Live updates">{REALTIME_LABEL[realtime]}</Row>
           {pullError && <Row label="Last error">{pullError}</Row>}
+          <Row label="Waiting to send">{sync.counts.pending}</Row>
           <Row label="Needs attention">{sync.counts.needsAttention}</Row>
           {missingTables.length > 0 && <Row label="Not synced yet">{missingTables.join(', ')} (backend pending)</Row>}
           <Row label="Server">{supabaseHost}</Row>
@@ -121,18 +128,9 @@ export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; 
           </Row>
           <Row label="Device id">{local?.deviceId ?? '…'}</Row>
         </Section>
-
-        <Section title="Phase 0 outbox test">
-          <Row label="Test items queued">{devCount}</Row>
-          <div className="grid grid-cols-2 gap-2 p-2">
-            <Button onClick={() => void addTest()}>Queue test item</Button>
-            <Button variant="secondary" onClick={() => void clearTests()}>
-              Clear test items
-            </Button>
-          </div>
-          <p className="px-4 pb-3 text-xs text-muted-foreground">Queue an item, force-stop the app or reboot, and reopen: the count should still be there.</p>
-        </Section>
       </div>
+
+      <NeedsAttentionSheet open={attentionOpen} onClose={() => setAttentionOpen(false)} />
     </div>
   );
 }

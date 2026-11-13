@@ -25,9 +25,14 @@ const yes: ActionState = { enabled: true };
  * cleaned can't take a same-day stay (desktop rule in
  * getAvailableRoomsForPeriod), but can be reserved for a later date.
  */
-export function freeCardActions(dateStr: string, today: string, st: RoomDayStatus): FreeCardActions {
+export function freeCardActions(dateStr: string, today: string, st: RoomDayStatus, heldByOther = false): FreeCardActions {
   if (dateStr < today) return { reserve: no('Past date'), checkIn: no('Past date') };
   if (st.state !== 'free') return { reserve: no('Room is not free'), checkIn: no('Room is not free') };
+  // Another device has the booking form open on this room.
+  if (heldByOther) {
+    const why = 'Another device is booking this room';
+    return { reserve: no(why), checkIn: no(why) };
+  }
   const isToday = dateStr === today;
   if (st.cleaning && isToday) return { reserve: no('Room is being cleaned'), checkIn: no('Room is being cleaned') };
   return {
@@ -36,9 +41,12 @@ export function freeCardActions(dateStr: string, today: string, st: RoomDayStatu
   };
 }
 
-/** Selection mode: only free rooms (not cleaning) on today or a future date. */
-export function canSelect(dateStr: string, today: string, st: RoomDayStatus): boolean {
-  return dateStr >= today && st.state === 'free' && !st.cleaning;
+/**
+ * Selection mode: only free rooms (not cleaning, not held by another device)
+ * on today or a future date.
+ */
+export function canSelect(dateStr: string, today: string, st: RoomDayStatus, heldByOther = false): boolean {
+  return dateStr >= today && st.state === 'free' && !st.cleaning && !heldByOther;
 }
 
 /** The check-in button in the selection bar follows the same future-date rule. */

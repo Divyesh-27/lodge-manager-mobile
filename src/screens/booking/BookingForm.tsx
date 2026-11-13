@@ -1,0 +1,276 @@
+import { useMemo, useState } from 'react';
+import { ChevronLeft, X, Zap } from 'lucide-react';
+import { ChipSelect, NumberField, Stepper, Switch, TextField } from '@/components/fields';
+import { Button, Notice } from '@/components/ui';
+import { useData } from '@/data/store';
+import { createBooking, toLocalInput, type NewBookingInput } from '@/data/writes';
+import { useBackHandler } from '@/lib/backStack';
+import { formatRupees } from '@/lib/format';
+import { useToday } from '@/lib/useToday';
+import { useRoomHolds } from '@/sync/useHolds';
+import type { ExtraCharge } from '@/types';
+import { normalizeToDayStr } from '@/utils/availabilityUtils';
+import { formatDayLabel } from '@/utils/roomDayStatus';
+import { RoomPicker, useRateOf } from './RoomPicker';
+import {
+  acToNonAcDiscount,
+  allProblems,
+  DISCOUNT_REASONS,
+  duplicateMobileWarning,
+  emptyForm,
+  ID_PROOF_TYPES,
+  OCCUPATIONS,
+  PAY_MODES,
+  stepProblems,
+  type BookingFormValues,
+  type FormStep,
+  type Problem,
+} from './validate';
+
+export interface BookingPrefill {
+  roomNos: string[];
+  /** Local YYYY-MM-DD of the stay's first night. */
+  date: string;
+  isReservation: boolean;
+}
+
+const STEPS: { id: FormStep; label: string }[] = [
+  { id: 'stay', label: 'Stay' },
+  { id: 'guest', label: 'Guest' },
+  { id: 'money', label: 'Payment' },
+];
+
+/** Today keeps the current time; a later date opens at noon. */
+function initialCheckIn(date: string, today: string): string {
+  if (date === today) return toLocalInput(new Date());
+  return `${date}T12:00`;
+}
+
+export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPrefill; onClose: () => void; onSaved: (message: string) => void }) {
+  const today = useToday();
+  const { bookings, invoiceSettings } = useData();
+  const rateOf = useRateOf();
+
+  const [step, setStep] = useState<FormStep>('stay');
+  const [values, setValues] = useState<BookingFormValues>(() => emptyForm(initialCheckIn(prefill.date, today), prefill.isReservation));
+  const [roomNos, setRoomNos] = useState<string[]>(prefill.roomNos);
+  const [showErrors, setShowErrors] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // A hold on each selected room while the form is open, renewed every 2 min.
+  useRoomHolds(roomNos, true);
+
+  const set = <K extends keyof BookingFormValues>(key: K, v: BookingFormValues[K]) => setValues((p) => ({ ...p, [key]: v }));
+  const problems = useMemo(() => stepProblems(step, values, roomNos, bookings), [step, values, roomNos, bookings]);
+  const errorOf = (field: Problem['field']) => (showErrors ? problems.find((p) => p.field === field)?.message : undefined);
+
+  const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const goBack = () => {
+    if (stepIndex === 0) onClose();
+    else {
+      setShowErrors(false);
+      setStep(STEPS[stepIndex - 1].id);
+    }
+  };
+  useBackHandler(true, goBack);
+
+  const goNext = () => {
+    if (problems.length > 0) return setShowErrors(true);
+    setShowErrors(false);
+    setStep(STEPS[stepIndex + 1].id);
+  };
+
+  const applyAcDiscount = () => {
+    if (roomNos.length === 0) {
+      setSaveError('Select a room first to apply the AC to Non-AC discount.');
+      return;
+    }
+    const res = acToNonAcDiscount(roomNos, rateOf, invoiceSettings.ac_to_non_ac_discount_rates);
+    if (!res.ok) {
+      setValues((p) => ({ ...p, discount: 0, discountReason: 'Normal Discount', discountNote: '' }));
+      setSaveError(`No AC-to-Non-AC discount is configured for ${formatRupees(res.missingRent)}/day. Enter a discount by hand, or add that rate on the desktop.`);
+      return;
+    }
+    setSaveError(null);
+    setValues((p) => ({ ...p, discount: res.discount, discountReason: 'AC to Non AC Conversion', discountNote: 'AC room converted to Non-AC' }));
+  };
+
+  const save = async () => {
+    const all = allProblems(values, roomNos, bookings);
+    if (all.length > 0) {
+      setShowErrors(true);
+      setStep(all[0].step);
+      setSaveError(all[0].message);
+      return;
+    }
+    const warning = duplicateMobileWarning(values.mobile, bookings);
+    if (warning && !window.confirm(warning)) return;
+
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const extras: ExtraCharge[] = values.extraNote.trim() && values.extraAmt > 0 ? [{ desc: values.extraNote.trim(), amt: values.extraAmt }] : [];
+      const input: NewBookingInput = { ...values, roomNos, extras };
+      const saved = await createBooking(input);
+      onSaved(
+        `${saved.isReservation ? 'Reservation' : 'Check-in'} saved for ${saved.guestName}, room ${saved.roomNos.join(', ')}. Bill M-${saved.billNo}.`,
+      );
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const nights = values.days;
+  const perNight = roomNos.reduce((s, r) => s + rateOf(r), 0);
+  const roomTotal = perNight * nights;
+
+  return (
+    <div className="pt-safe pb-safe fixed inset-0 z-30 flex flex-col bg-background">
+      <header className="border-b">
+        <div className="flex min-h-touch items-center justify-between px-2">
+          <button type="button" onClick={goBack} aria-label={stepIndex === 0 ? 'Close' : 'Back'} className="flex h-12 w-12 items-center justify-center rounded-full active:bg-secondary">
+            {stepIndex === 0 ? <X size={22} /> : <ChevronLeft size={24} />}
+          </button>
+          <h1 className="text-base font-bold">
+            {values.isReservation ? 'New reservation' : 'New check-in'} · {STEPS[stepIndex].label}
+          </h1>
+          <span className="w-12 text-center text-sm text-muted-foreground">
+            {stepIndex + 1}/{STEPS.length}
+          </span>
+        </div>
+        <div className="flex gap-1 px-4 pb-2" aria-hidden>
+          {STEPS.map((s, i) => (
+            <span key={s.id} className={`h-1 flex-1 rounded-full ${i <= stepIndex ? 'bg-accent' : 'bg-secondary'}`} />
+          ))}
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {step === 'stay' && (
+          <>
+            <Switch
+              label="Reservation"
+              hint={values.isReservation ? 'Blocks the rooms; the guest checks in later.' : 'The guest is checking in now.'}
+              checked={values.isReservation}
+              onChange={(v) => set('isReservation', v)}
+            />
+            <TextField label="Check-in" value={values.checkIn} onChange={(v) => set('checkIn', v)} type="datetime-local" error={errorOf('checkIn')} />
+            <Stepper label="Nights" value={values.days} onChange={(v) => set('days', v)} />
+            <div className="text-sm text-muted-foreground">
+              {formatDayLabel(normalizeToDayStr(values.checkIn))} · {nights} night{nights === 1 ? '' : 's'}
+            </div>
+            <div>
+              <div className="mb-2 text-sm font-semibold">Rooms</div>
+              <RoomPicker
+                checkIn={values.checkIn}
+                days={values.days}
+                selected={roomNos}
+                onToggle={(roomNo) => setRoomNos((p) => (p.includes(roomNo) ? p.filter((r) => r !== roomNo) : [...p, roomNo]))}
+              />
+              {errorOf('roomNos') && <div className="mt-2 text-sm text-destructive">{errorOf('roomNos')}</div>}
+            </div>
+          </>
+        )}
+
+        {step === 'guest' && (
+          <>
+            <TextField label="Guest name" value={values.guestName} onChange={(v) => set('guestName', v)} error={errorOf('guestName')} autoCapitalize="words" />
+            <TextField label="Mobile" value={values.mobile} onChange={(v) => set('mobile', v)} type="tel" inputMode="tel" error={errorOf('mobile')} />
+            <TextField label="Address" value={values.address} onChange={(v) => set('address', v)} multiline error={errorOf('address')} />
+            <div className="grid grid-cols-2 gap-3">
+              <TextField label="Persons" value={values.persons} onChange={(v) => set('persons', v.replace(/\D/g, ''))} inputMode="numeric" error={errorOf('persons')} />
+              <TextField label="Age" hint="optional" value={values.age} onChange={(v) => set('age', v.replace(/\D/g, ''))} inputMode="numeric" />
+            </div>
+            <TextField label="Other persons" hint="optional" value={values.otherPersons} onChange={(v) => set('otherPersons', v)} />
+            <ChipSelect label="Occupation" value={values.occupation} options={OCCUPATIONS} onChange={(v) => set('occupation', v)} allowEmpty />
+            <ChipSelect label="ID proof type" value={values.identityProofType} options={ID_PROOF_TYPES} onChange={(v) => set('identityProofType', v)} allowEmpty />
+            <Notice>The ID photo is collected at the desk on the desktop. Phase 5 adds it to the phone.</Notice>
+            <div className="grid grid-cols-2 gap-3">
+              <TextField label="Coming from" hint="optional" value={values.coming} onChange={(v) => set('coming', v)} />
+              <TextField label="Going to" hint="optional" value={values.going} onChange={(v) => set('going', v)} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <TextField label="Car no." hint="optional" value={values.carNo} onChange={(v) => set('carNo', v.toUpperCase())} />
+              <TextField label="Car model" hint="optional" value={values.carModel} onChange={(v) => set('carModel', v)} />
+            </div>
+          </>
+        )}
+
+        {step === 'money' && (
+          <>
+            <div className="rounded-xl border bg-card p-4">
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">
+                  {roomNos.join(', ')} · {formatRupees(perNight)} × {nights}
+                </span>
+                <span className="font-bold">{formatRupees(roomTotal)}</span>
+              </div>
+              {values.discount > 0 && (
+                <div className="mt-1 flex justify-between text-sm text-destructive">
+                  <span>Discount</span>
+                  <span>− {formatRupees(values.discount)}</span>
+                </div>
+              )}
+              <p className="mt-2 text-xs text-muted-foreground">The final bill, GST and extras are settled at checkout (Phase 4).</p>
+            </div>
+
+            <NumberField label="Advance paid" prefix="₹" value={values.advance} onChange={(v) => set('advance', v)} error={errorOf('advance')} />
+            {values.advance > 0 && (
+              <>
+                <ChipSelect label="Advance mode" value={values.advancePayMode} options={PAY_MODES} onChange={(v) => v && set('advancePayMode', v)} />
+                <TextField label="Advance note" hint="transaction id, optional" value={values.advanceNote} onChange={(v) => set('advanceNote', v)} />
+              </>
+            )}
+
+            <div className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
+              <NumberField label="Discount" prefix="₹" value={values.discount} onChange={(v) => set('discount', v)} error={errorOf('discount')} />
+              <Button variant="outline" onClick={applyAcDiscount} className="w-full text-sm">
+                <Zap size={16} aria-hidden /> Convert AC to Non-AC
+              </Button>
+              {values.discount > 0 && (
+                <>
+                  <ChipSelect label="Discount reason" value={values.discountReason} options={DISCOUNT_REASONS} onChange={(v) => v && set('discountReason', v)} />
+                  <TextField label="Discount note" hint="optional" value={values.discountNote} onChange={(v) => set('discountNote', v)} />
+                  <Switch label="Show the discount on the bill" checked={values.showDiscountOnInvoice} onChange={(v) => set('showDiscountOnInvoice', v)} />
+                </>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <TextField label="Extra charge" hint="optional" value={values.extraNote} onChange={(v) => set('extraNote', v)} error={errorOf('extraNote')} />
+              <NumberField label="Amount" prefix="₹" value={values.extraAmt} onChange={(v) => set('extraAmt', v)} />
+            </div>
+            <TextField label="Guest GSTIN" hint="optional" value={values.customerGstin} onChange={(v) => set('customerGstin', v.toUpperCase())} maxLength={15} />
+          </>
+        )}
+
+        {saveError && (
+          <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+            {saveError}
+          </div>
+        )}
+        {showErrors && problems.length > 0 && !saveError && (
+          <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+            {problems[0].message}
+          </div>
+        )}
+      </div>
+
+      {/* Primary action in the lower half, within thumb reach. */}
+      <div className="border-t bg-card p-4">
+        {step === 'money' ? (
+          <Button className="min-h-[56px] w-full text-base" disabled={saving} onClick={() => void save()}>
+            {saving ? 'Saving…' : values.isReservation ? 'Save reservation' : 'Save check-in'}
+          </Button>
+        ) : (
+          <Button className="min-h-[56px] w-full text-base" onClick={goNext}>
+            Next: {STEPS[stepIndex + 1].label}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

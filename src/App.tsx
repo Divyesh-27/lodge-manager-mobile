@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { BedDouble, CalendarDays, ClipboardList, Ellipsis, LayoutDashboard, Users } from 'lucide-react';
+import { BedDouble, CalendarDays, CircleCheck, ClipboardList, Ellipsis, LayoutDashboard, Users } from 'lucide-react';
 import { useAuth } from '@/auth/useAuth';
 import { resetData } from '@/data/store';
 import { handleBack } from '@/lib/backStack';
+import { BookingForm, type BookingPrefill } from '@/screens/booking/BookingForm';
 import { BookingsScreen } from '@/screens/BookingsScreen';
 import { CalendarScreen } from '@/screens/CalendarScreen';
 import { DashboardScreen } from '@/screens/DashboardScreen';
 import { MoreScreen } from '@/screens/MoreScreen';
-import { NewBookingStub } from '@/screens/NewBookingStub';
 import { StaffScreen } from '@/screens/placeholders';
-import { RoomCardsScreen, type BookingPrefill } from '@/screens/roomCards/RoomCardsScreen';
+import { RoomCardsScreen } from '@/screens/roomCards/RoomCardsScreen';
 import { SignInScreen } from '@/screens/SignInScreen';
 import { startSync, stopSync } from '@/sync/engine';
 import { useSyncStatus } from '@/sync/useSyncStatus';
@@ -31,6 +31,7 @@ export default function App() {
   const auth = useAuth();
   const [tab, setTab] = useState<TabId>('dashboard');
   const [newBooking, setNewBooking] = useState<BookingPrefill | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   const sync = useSyncStatus();
   const { pref, choose } = useTheme();
 
@@ -50,7 +51,7 @@ export default function App() {
     return undefined;
   }, [auth.status]);
 
-  // Android back: open sheet/mode first, then other tab -> Dashboard, then leave.
+  // Android back: open sheet/mode/form first, then other tab -> Dashboard, then leave.
   useEffect(() => {
     const handle = CapApp.addListener('backButton', () => {
       if (handleBack()) return;
@@ -59,6 +60,12 @@ export default function App() {
     });
     return () => void handle.then((h) => h.remove());
   }, []);
+
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(null), 6000);
+    return () => clearTimeout(t);
+  }, [saved]);
 
   if (auth.status === 'loading') {
     return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Starting…</div>;
@@ -71,10 +78,19 @@ export default function App() {
         {tab === 'dashboard' && <DashboardScreen sync={sync} />}
         {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} />}
         {tab === 'calendar' && <CalendarScreen />}
-        {tab === 'bookings' && <BookingsScreen />}
+        {tab === 'bookings' && <BookingsScreen onNewBooking={setNewBooking} />}
         {tab === 'staff' && <StaffScreen />}
         {tab === 'more' && <MoreScreen sync={sync} theme={pref} onTheme={choose} email={auth.email} />}
       </main>
+
+      {saved && (
+        <div role="status" className="border-t border-status-available/40 bg-status-available/10 px-4 py-3 text-sm font-medium">
+          <span className="flex items-start gap-2">
+            <CircleCheck size={18} className="mt-0.5 shrink-0 text-status-available" aria-hidden />
+            {saved}
+          </span>
+        </div>
+      )}
 
       <nav className="pb-safe border-t bg-card" aria-label="Main">
         <ul className="grid grid-cols-6">
@@ -101,7 +117,16 @@ export default function App() {
         </ul>
       </nav>
 
-      {newBooking && <NewBookingStub prefill={newBooking} onClose={() => setNewBooking(null)} />}
+      {newBooking && (
+        <BookingForm
+          prefill={newBooking}
+          onClose={() => setNewBooking(null)}
+          onSaved={(message) => {
+            setNewBooking(null);
+            setSaved(message);
+          }}
+        />
+      )}
     </div>
   );
 }

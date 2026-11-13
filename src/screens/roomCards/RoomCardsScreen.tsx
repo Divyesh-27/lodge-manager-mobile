@@ -8,22 +8,16 @@ import type { MobileBooking, MobileHistoryRecord } from '@/data/mappers';
 import { useBackHandler } from '@/lib/backStack';
 import { monthTitle, weekdayShort } from '@/lib/format';
 import { useToday } from '@/lib/useToday';
+import { roomsHeldByOthers } from '@/sync/holds';
+import type { BookingPrefill } from '@/screens/booking/BookingForm';
 import type { Room } from '@/types';
 import { addDays, formatDayLabel, roomStatusForDay, type RoomDayStatus } from '@/utils/roomDayStatus';
 import { RoomCard } from './RoomCard';
 import { canSelect, selectionCheckIn, selectionLabel, swipeDecision, toggleSelection } from './rules';
 import { FreeRoomSheet, MonthPickerSheet, type FreeChoice } from './sheets';
 
-/** What Room Cards hands to the booking form (Phase 2). */
-export interface BookingPrefill {
-  roomNos: string[];
-  /** Local YYYY-MM-DD of the stay's first night. */
-  date: string;
-  isReservation: boolean;
-}
-
 type SheetState =
-  | { kind: 'free'; room: Room; status: RoomDayStatus }
+  | { kind: 'free'; room: Room; status: RoomDayStatus; heldByOther: boolean }
   | { kind: 'details'; booking: MobileBooking | MobileHistoryRecord; fromHistory: boolean }
   | { kind: 'month' }
   | null;
@@ -35,6 +29,9 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
   const history = useData((s) => s.history);
   const roomStatus = useData((s) => s.roomStatus);
   const cacheLoaded = useData((s) => s.cacheLoaded);
+  const holds = useData((s) => s.holds);
+  const deviceId = useData((s) => s.deviceId);
+  const pendingIds = useData((s) => s.pendingBookingIds);
 
   const [date, setDate] = useState(today);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -58,17 +55,20 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
     () => new Map(rooms.map((r) => [r.roomNo, roomStatusForDay(r, date, bookings, history, roomStatus)])),
     [rooms, date, bookings, history, roomStatus],
   );
+  // Holds only matter for today and later; a past day is read-only anyway.
+  const held = useMemo(() => (date >= today ? roomsHeldByOthers(holds, deviceId) : new Set<string>()), [holds, deviceId, date, today]);
   const isPast = date < today;
 
   const open = (room: Room) => {
     const st = statuses.get(room.roomNo)!;
+    const heldByOther = held.has(room.roomNo);
     if (selecting) {
-      if (canSelect(date, today, st)) setSelected((s) => toggleSelection(s, room.roomNo));
+      if (canSelect(date, today, st, heldByOther)) setSelected((s) => toggleSelection(s, room.roomNo));
       return;
     }
     if (st.booking) setSheet({ kind: 'details', booking: st.booking as MobileBooking, fromHistory: !!st.fromHistory });
-    else if (st.state === 'free') setSheet({ kind: 'free', room, status: st });
-    // maintenance: nothing to do on the phone in Phase 1
+    else if (st.state === 'free') setSheet({ kind: 'free', room, status: st, heldByOther });
+    // maintenance: nothing to do on the phone in Phase 2
   };
 
   const choose = (c: FreeChoice) => {
@@ -147,6 +147,7 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
           <div className="mt-3 grid grid-cols-3 gap-2.5">
             {rooms.map((room) => {
               const st = statuses.get(room.roomNo)!;
+              const heldByOther = held.has(room.roomNo);
               return (
                 <RoomCard
                   key={room.roomNo}
@@ -154,8 +155,10 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
                   status={st}
                   disabled={isPast}
                   selecting={selecting}
-                  selectable={canSelect(date, today, st)}
+                  selectable={canSelect(date, today, st, heldByOther)}
                   selected={selected.has(room.roomNo)}
+                  heldByOther={heldByOther}
+                  pending={!!st.booking && pendingIds.includes(st.booking.id)}
                   onTap={() => open(room)}
                 />
               );
@@ -192,6 +195,7 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
       <FreeRoomSheet
         room={sheet?.kind === 'free' ? sheet.room : null}
         status={sheet?.kind === 'free' ? sheet.status : null}
+        heldByOther={sheet?.kind === 'free' ? sheet.heldByOther : false}
         dateStr={date}
         today={today}
         onChoose={choose}
