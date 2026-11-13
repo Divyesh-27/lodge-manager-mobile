@@ -39,13 +39,34 @@ let running = false;
 function publish() {
   useData.setState({ ...deriveData(rows, missing), missingTables: [...missing], holds: [...holds] });
 }
-setPublisher(publish);
+
+/**
+ * A local write republishes at once, with or without a network: re-read the
+ * one table it touched from SQLite, then publish.
+ */
+setPublisher((table?: CloudTable) => {
+  if (!db || !table) {
+    publish();
+    return;
+  }
+  const localDb = db;
+  void cache
+    .loadTable(localDb, table)
+    .then((list) => {
+      (rows as Record<string, unknown[]>)[table] = list;
+      publish();
+    })
+    .catch(() => publish());
+});
 
 async function refreshOutboxState(localDb: SqlDb) {
-  const [pending, attention] = await Promise.all([listByStatus(localDb, 'pending'), listByStatus(localDb, 'needs_attention')]);
-  const sending = await listByStatus(localDb, 'sending');
-  const ids = [...pending, ...sending].filter((i) => i.entity === BOOKING_ENTITY).map((i) => i.entityId);
-  useData.setState({ pendingBookingIds: [...new Set(ids)], needsAttention: attention });
+  const [pending, sending, attention] = await Promise.all([
+    listByStatus(localDb, 'pending'),
+    listByStatus(localDb, 'sending'),
+    listByStatus(localDb, 'needs_attention'),
+  ]);
+  const ids = [...pending, ...sending].map((i) => i.entityId);
+  useData.setState({ pendingIds: [...new Set(ids)], needsAttention: attention });
 }
 
 async function loadCache(localDb: SqlDb) {
@@ -133,6 +154,8 @@ async function doSend() {
       fetchBookings: () => cloud.fetchBookings(RETENTION_DAYS),
       upsertBooking: cloud.upsertBooking,
       deleteBooking: cloud.deleteBooking,
+      fetchRowsByIds: cloud.fetchRowsByIds,
+      upsertRow: cloud.upsertRow,
       now: Date.now,
     });
     rows.bookings = await cache.loadTable<BookingRow>(localDb, 'bookings');

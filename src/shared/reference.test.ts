@@ -10,7 +10,14 @@ describe('src/shared is an unchanged copy of reference/logic', () => {
   const files = readdirSync(refDir).filter((f) => f.endsWith('.ts'));
 
   it('has every reference file', () => {
-    expect(files.sort()).toEqual(['availabilityUtils.ts', 'dateUtils.ts', 'rateModeUtils.ts', 'roomDayStatus.ts', 'types.ts']);
+    expect(files.sort()).toEqual([
+      'availabilityUtils.ts',
+      'dateUtils.ts',
+      'rateModeUtils.ts',
+      'roomDayStatus.ts',
+      'salaryCycleUtils.ts',
+      'types.ts',
+    ]);
   });
 
   it.each(files)('%s is identical', (f) => {

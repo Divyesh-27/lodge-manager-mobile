@@ -144,6 +144,120 @@ export interface RoomHoldRow {
   created_at?: string | null;
 }
 
+// ---------- staff and salary (docs/BACKEND_CONTRACT.md 4; none exist yet) ----------
+
+/** Tables the desktop soft-deletes. The phone treats deleted_at as gone and never hard-deletes. */
+export interface SoftDeletable {
+  deleted_at?: string | null;
+}
+
+export interface StaffRoleRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  name: string;
+}
+
+export interface ShiftRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  name: string;
+  start_time: string | null;
+  end_time: string | null;
+}
+
+export interface EmployeeRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  name: string;
+  role_id: string | null;
+  shift_id: string | null;
+  monthly_salary: number | string | null;
+  joining_date: string;
+  status: string | null;
+  phone: string | null;
+  last_working_date: string | null;
+}
+
+export interface AttendanceRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  employee_id: string;
+  date: string;
+  status: string;
+}
+
+export interface SalaryAdvanceRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  employee_id: string;
+  amount: number | string;
+  deducted_amount: number | string | null;
+  date: string;
+  transaction_date: string | null;
+  status: string | null;
+  payout_id: string | null;
+  reason: string | null;
+  kind: string | null;
+  source_payout_id: string | null;
+  debt_from_cycle_index: number | null;
+  owed_by_employee: boolean | null;
+  resolutions: unknown[] | null;
+}
+
+export interface BorrowRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  employee_id: string;
+  amount: number | string;
+  repaid_amount: number | string | null;
+  status: string;
+  date: string;
+  transaction_date: string | null;
+  payout_id: string | null;
+  reason: string | null;
+}
+
+export interface SalaryAdjustmentRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  employee_id: string;
+  cycle_id: string | null;
+  amount: number | string;
+  reason: string;
+  type: string;
+  status: string;
+  payout_id: string | null;
+}
+
+export interface SalaryPaymentRow extends Bookkeeping, SoftDeletable {
+  id: string;
+  employee_id: string;
+  month: string;
+  slip_number: string | null;
+  cycle_start: string | null;
+  cycle_end: string | null;
+  cycle_days: number | null;
+  salary_used: number | string | null;
+  per_day: number | string | null;
+  gross: number | string;
+  present_days: number | string | null;
+  absent_days: number | string | null;
+  paid_leave_days: number | string | null;
+  unpaid_leave_days: number | string | null;
+  not_marked_days: number | string | null;
+  half_days: number | string | null;
+  pay_basis_days: number | null;
+  payable_amount: number | string | null;
+  is_transition_cycle: boolean | null;
+  attendance_deduction: number | string | null;
+  earned_amount: number | string | null;
+  advance_deducted: number | string | null;
+  carried_forward_advance_in: number | string | null;
+  carried_forward_advance_out: number | string | null;
+  borrow_deducted: number | string | null;
+  adjustments_total: number | string | null;
+  net_paid: number | string;
+  paid_on: string;
+  payment_ref: string | null;
+  note: string | null;
+  status: string | null;
+  is_final_settlement: boolean | null;
+  last_working_date: string | null;
+}
+
 /** Tables the phone caches, with their row types. */
 export interface CloudTables {
   bookings: BookingRow;
@@ -154,9 +268,29 @@ export interface CloudTables {
   invoice_settings: InvoiceSettingsRow;
   rate_modes: RateModeRow;
   room_mode_rates: RoomModeRateRow;
+  staff_roles: StaffRoleRow;
+  shifts: ShiftRow;
+  employees: EmployeeRow;
+  attendance: AttendanceRow;
+  salary_advances: SalaryAdvanceRow;
+  borrows: BorrowRow;
+  salary_adjustments: SalaryAdjustmentRow;
+  salary_payments: SalaryPaymentRow;
 }
 
 export type CloudTable = keyof CloudTables;
+
+/** Everything the staff screen needs. Writes stay off until all of them sync. */
+export const STAFF_TABLES = [
+  'staff_roles',
+  'shifts',
+  'employees',
+  'attendance',
+  'salary_advances',
+  'borrows',
+  'salary_adjustments',
+  'salary_payments',
+] as const satisfies readonly CloudTable[];
 
 export const CLOUD_TABLES: CloudTable[] = [
   'rooms',
@@ -167,6 +301,7 @@ export const CLOUD_TABLES: CloudTable[] = [
   'rate_modes',
   'room_mode_rates',
   'bookings',
+  ...STAFF_TABLES,
 ];
 
 /**
@@ -182,7 +317,8 @@ export const SNAPSHOT_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>([
   'invoice_settings',
   'rate_modes',
   'room_mode_rates',
+  ...STAFF_TABLES,
 ]);
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
-export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates']);
+export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', ...STAFF_TABLES]);

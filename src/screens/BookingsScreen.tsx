@@ -34,7 +34,7 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
   const today = useToday();
   const bookings = useData((s) => s.bookings);
   const cacheLoaded = useData((s) => s.cacheLoaded);
-  const pendingIds = useData((s) => s.pendingBookingIds);
+  const pendingIds = useData((s) => s.pendingIds);
   const [filter, setFilter] = useState<Filter>('active');
   const [query, setQuery] = useState('');
   const [details, setDetails] = useState<MobileBooking | null>(null);

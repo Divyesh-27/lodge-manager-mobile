@@ -120,6 +120,24 @@ export async function deleteBooking(id: string): Promise<WriteOutcome> {
   }
 }
 
+/** The current cloud copies of specific rows, for the sender's conflict check. */
+export async function fetchRowsByIds<T extends CloudTable>(table: T, ids: string[]): Promise<FetchResult<CloudTables[T]>> {
+  if (ids.length === 0) return { ok: true, rows: [] };
+  const { data, error } = await client().from(table).select('*').in('id', ids);
+  if (error) return classify(error);
+  return { ok: true, rows: (data ?? []) as CloudTables[T][] };
+}
+
+/** Upsert by id for the staff tables. Sending the same row twice is a no-op. */
+export async function upsertRow(table: CloudTable, row: { id: string }): Promise<WriteOutcome> {
+  try {
+    const { error } = await client().from(table).upsert(row, { onConflict: 'id' });
+    return error ? classifyWrite(error) : { ok: true };
+  } catch (e) {
+    return { ok: false, retry: true, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 // ---------- room holds ----------
 
 export async function fetchHolds(): Promise<FetchResult<RoomHoldRow>> {

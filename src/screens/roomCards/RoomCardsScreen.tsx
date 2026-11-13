@@ -31,7 +31,7 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
   const cacheLoaded = useData((s) => s.cacheLoaded);
   const holds = useData((s) => s.holds);
   const deviceId = useData((s) => s.deviceId);
-  const pendingIds = useData((s) => s.pendingBookingIds);
+  const pendingIds = useData((s) => s.pendingIds);
 
   const [date, setDate] = useState(today);
   const [sheet, setSheet] = useState<SheetState>(null);

@@ -1,13 +1,12 @@
 import type { AdvancePayment, BookingRateSnapshot, ExtraCharge } from '@/types';
 import { buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
-import { getLocalDb } from '@/db';
-import { enqueue } from '@/db/outbox';
-import type { SqlDb } from '@/db/types';
-import { upsertRows } from './cache';
 import { advanceReceiptId, nextBillNumber } from './billNumber';
 import type { BookingRow } from './cloudRows';
 import { bookingToRow, type MobileBooking } from './mappers';
 import { useData } from './store';
+import { cachedRow, commitRow, toLocalInput, writeContext, type WriteContext } from './writeCore';
+
+export { setPublisher, setWriteContext, toLocalInput, type WriteContext } from './writeCore';
 
 /**
  * Every booking change the phone makes. Each one writes the local row and its
@@ -48,23 +47,7 @@ export interface NewBookingInput {
   customerGstin?: string;
 }
 
-export interface WriteContext {
-  db: SqlDb;
-  deviceId: string;
-  userId?: string;
-}
-
-/** Where writes land. Swapped in tests so they never open the device database. */
-let contextProvider: () => Promise<WriteContext> = async () => {
-  const { db, deviceId } = await getLocalDb();
-  return { db, deviceId };
-};
-
-export function setWriteContext(fn: () => Promise<WriteContext>) {
-  contextProvider = fn;
-}
-
-const ctx = (): Promise<WriteContext> => contextProvider();
+const ctx = writeContext;
 
 /** The per-night rates to lock into a new booking (the desktop's buildRateSnapshot). */
 export function snapshotForNewBooking(roomNos: string[]): BookingRateSnapshot {
@@ -76,32 +59,8 @@ export function snapshotForNewBooking(roomNos: string[]): BookingRateSnapshot {
   return buildRateSnapshot(roomNos, mode, state);
 }
 
-/**
- * Writes the row and its outbox item together, then republishes the store.
- * `publish` is injected by the engine so this module stays free of sync code.
- */
-let publish: () => void = () => undefined;
-export function setPublisher(fn: () => void) {
-  publish = fn;
-}
-
-async function commit(c: WriteContext, row: BookingRow, op: 'insert' | 'update' | 'delete', extra?: Record<string, unknown>) {
-  await c.db.transaction(async () => {
-    if (op === 'delete') {
-      await c.db.run('DELETE FROM cloud_cache WHERE tbl = ? AND id = ?', ['bookings', row.id]);
-    } else {
-      await upsertRows(c.db, 'bookings', [row], Date.now());
-    }
-    await enqueue(c.db, {
-      entity: BOOKING_ENTITY,
-      entityId: row.id,
-      op,
-      // The row is the payload: an upsert of it is idempotent by id.
-      payload: { row, baseVersion: row.version ?? 1, ...extra },
-    });
-  });
-  publish();
-}
+const commit = (c: WriteContext, row: BookingRow, op: 'insert' | 'update' | 'delete', extra?: Record<string, unknown>) =>
+  commitRow(c, { table: 'bookings', entity: BOOKING_ENTITY, row, op, extra });
 
 /** New reservation or check-in. Returns the saved booking. */
 export async function createBooking(input: NewBookingInput, now: Date = new Date()): Promise<MobileBooking> {
@@ -162,10 +121,7 @@ export async function createBooking(input: NewBookingInput, now: Date = new Date
 }
 
 /** The cached cloud row of a booking, which carries the version last pulled. */
-async function currentRow(c: WriteContext, id: string): Promise<BookingRow | null> {
-  const rows = await c.db.query<{ row: string }>(`SELECT row FROM cloud_cache WHERE tbl = 'bookings' AND id = ?`, [id]);
-  return rows[0] ? (JSON.parse(rows[0].row) as BookingRow) : null;
-}
+const currentRow = (c: WriteContext, id: string) => cachedRow<BookingRow>(c, 'bookings', id);
 
 type RowPatch = (row: BookingRow) => BookingRow;
 
@@ -266,10 +222,4 @@ export async function cancelBooking(id: string, reason: string, now: Date = new 
     'delete',
     { reason: trimmed },
   );
-}
-
-/** Local "YYYY-MM-DDTHH:mm" of an instant, the format the desktop stores check-ins in. */
-export function toLocalInput(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }

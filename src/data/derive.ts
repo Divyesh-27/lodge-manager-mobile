@@ -1,6 +1,20 @@
-import type { BookingRateSnapshot, InvoiceSettings, RateMode, Room, RoomModeRates } from '@/types';
+import type {
+  AttendanceRecord,
+  BookingRateSnapshot,
+  BorrowRecord,
+  Employee,
+  InvoiceSettings,
+  RateMode,
+  Room,
+  RoomModeRates,
+  SalaryAdjustment,
+  SalaryAdvance,
+  SalaryPayment,
+  Shift,
+  StaffRole,
+} from '@/types';
 import { DEFAULT_RATE_MODES, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
-import type { CloudTable, CloudTables } from './cloudRows';
+import { STAFF_TABLES, type CloudTable, type CloudTables } from './cloudRows';
 import {
   bookingFromRow,
   historyFromRow,
@@ -11,6 +25,16 @@ import {
   type MobileBooking,
   type MobileHistoryRecord,
 } from './mappers';
+import {
+  adjustmentFromRow,
+  advanceFromRow,
+  attendanceFromRow,
+  borrowFromRow,
+  employeeFromRow,
+  paymentFromRow,
+  shiftFromRow,
+  staffRoleFromRow,
+} from './staffMappers';
 
 export type RowsByTable = { [T in CloudTable]?: CloudTables[T][] };
 
@@ -28,6 +52,19 @@ export interface DerivedData {
   activeRateModeId: string;
   roomModeRates: RoomModeRates;
   bookingRateSnapshots: Record<string, BookingRateSnapshot>;
+
+  // Staff. Soft-deleted records are kept as the desktop's store keeps them:
+  // the shared salary logic filters on deleted_at itself.
+  staffRoles: StaffRole[];
+  shifts: Shift[];
+  employees: Employee[];
+  attendance: AttendanceRecord[];
+  salaryAdvances: SalaryAdvance[];
+  borrows: BorrowRecord[];
+  salaryAdjustments: SalaryAdjustment[];
+  salaryPayments: SalaryPayment[];
+  /** False while any staff table is missing in the cloud: the screen stays read-only. */
+  staffSynced: boolean;
 }
 
 const roomSort = (a: Room, b: Room) => a.roomNo.localeCompare(b.roomNo, undefined, { numeric: true });
@@ -79,6 +116,8 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     (roomModeRates[r.mode_id] ??= {})[r.room_no] = rate;
   }
 
+  const employees = (rows.employees ?? []).map(employeeFromRow).sort((a, b) => a.name.localeCompare(b.name));
+
   return {
     rooms,
     bookings,
@@ -91,7 +130,16 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     activeRateModeId,
     roomModeRates,
     bookingRateSnapshots,
+    staffRoles: (rows.staff_roles ?? []).map(staffRoleFromRow),
+    shifts: (rows.shifts ?? []).map(shiftFromRow),
+    employees,
+    attendance: (rows.attendance ?? []).map(attendanceFromRow),
+    salaryAdvances: (rows.salary_advances ?? []).map(advanceFromRow),
+    borrows: (rows.borrows ?? []).map(borrowFromRow),
+    salaryAdjustments: (rows.salary_adjustments ?? []).map(adjustmentFromRow),
+    salaryPayments: (rows.salary_payments ?? []).map(paymentFromRow),
+    staffSynced: STAFF_TABLES.every((t) => !missingTables.has(t)),
   };
 }
 
-export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates']));
+export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', ...STAFF_TABLES]));

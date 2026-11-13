@@ -23,7 +23,7 @@ export function BookingDetailsSheet({
   onClose: () => void;
 }) {
   const today = useToday();
-  const pendingIds = useData((s) => s.pendingBookingIds);
+  const pendingIds = useData((s) => s.pendingIds);
   const [action, setAction] = useState<Action>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

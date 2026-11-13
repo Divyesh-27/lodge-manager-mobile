@@ -17,8 +17,8 @@ export interface SyncMeta {
   deviceId: string;
   /** Room holds from every device, expiry enforced when read (src/sync/holds.ts). */
   holds: RoomHoldRow[];
-  /** Bookings with a queued change, shown as "Pending" until sent. */
-  pendingBookingIds: string[];
+  /** Rows with a queued change (any table), shown as "Pending" until sent. */
+  pendingIds: string[];
   /** Conflicts waiting for the user (More > Needs attention). */
   needsAttention: OutboxItem[];
 }
@@ -36,7 +36,7 @@ export const useData = create<DataState>()(() => ({
   missingTables: [],
   deviceId: '',
   holds: [],
-  pendingBookingIds: [],
+  pendingIds: [],
   needsAttention: [],
 }));
 
@@ -48,7 +48,7 @@ export function resetData() {
     pullError: null,
     missingTables: [],
     holds: [],
-    pendingBookingIds: [],
+    pendingIds: [],
     needsAttention: [],
   });
 }

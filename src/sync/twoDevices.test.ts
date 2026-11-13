@@ -9,8 +9,9 @@ import { loadTable, mergeBookings } from '@/data/cache';
 import { useData } from '@/data/store';
 import { createBooking, setWriteContext, type NewBookingInput } from '@/data/writes';
 import type { Room } from '@/types';
-import { sendOutbox, type SenderDeps } from './sender';
+import { sendOutbox } from './sender';
 import type { WriteOutcome } from './cloud';
+import { FakeCloud } from './testFakeCloud';
 
 /**
  * The Phase 2 acceptance test: two phones, one cloud, no double-booking.
@@ -24,38 +25,6 @@ const rooms: Room[] = [
   { roomNo: '101', category: 'AC', bedType: 'Double Bed', rent: 1600 },
   { roomNo: '102', category: 'AC', bedType: 'Double Bed', rent: 1600 },
 ];
-
-// ---------- the fake cloud ----------
-
-class FakeCloud {
-  rows = new Map<string, BookingRow>();
-  /** Set to make the next write fail. */
-  failNext: WriteOutcome | null = null;
-  fetches = 0;
-
-  deps(now = () => Date.now()): SenderDeps {
-    return {
-      fetchBookings: async () => {
-        this.fetches++;
-        return { ok: true as const, rows: [...this.rows.values()] };
-      },
-      upsertBooking: async (row) => {
-        const fail = this.failNext;
-        if (fail) {
-          this.failNext = null;
-          return fail;
-        }
-        this.rows.set(row.id, { ...row });
-        return { ok: true };
-      },
-      deleteBooking: async (id) => {
-        this.rows.delete(id);
-        return { ok: true };
-      },
-      now,
-    };
-  }
-}
 
 // ---------- devices ----------
 
@@ -124,16 +93,16 @@ describe('two devices cannot double-book a room', () => {
     // Phone A comes online first.
     const reportA = await sendOutbox(a.db, a.id, cloud.deps());
     expect(reportA).toMatchObject({ sent: 1, conflicts: 0, failed: 0 });
-    expect(cloud.rows.size).toBe(1);
+    expect(cloud.bookings.size).toBe(1);
 
     // Phone B comes online second. It refreshes, sees A's booking, and stops.
     const reportB = await sendOutbox(b.db, b.id, cloud.deps());
     expect(reportB).toMatchObject({ sent: 0, conflicts: 1, failed: 0 });
 
     // The cloud still holds only A's booking: nothing merged, nothing replaced.
-    expect(cloud.rows.size).toBe(1);
-    expect(cloud.rows.get(bookingA.id)?.guest_name).toBe('Asha Patil');
-    expect(cloud.rows.has(bookingB.id)).toBe(false);
+    expect(cloud.bookings.size).toBe(1);
+    expect(cloud.bookings.get(bookingA.id)?.guest_name).toBe('Asha Patil');
+    expect(cloud.bookings.has(bookingB.id)).toBe(false);
 
     // B's write is waiting for the user, with the room and day named.
     const attention = await listByStatus(b.db, 'needs_attention');
@@ -150,15 +119,15 @@ describe('two devices cannot double-book a room', () => {
 
     expect(await sendOutbox(a.db, a.id, cloud.deps())).toMatchObject({ sent: 1, conflicts: 0 });
     expect(await sendOutbox(b.db, b.id, cloud.deps())).toMatchObject({ sent: 1, conflicts: 0 });
-    expect(cloud.rows.size).toBe(2);
+    expect(cloud.bookings.size).toBe(2);
   });
 
   it('a desktop booking made while the phone was offline wins', async () => {
     await use(a);
     await createBooking(booking());
     // The desktop books the same room meanwhile.
-    cloud.rows.set('desktop-1', {
-      ...([...cloud.rows.values()][0] ?? {}),
+    cloud.bookings.set('desktop-1', {
+      ...([...cloud.bookings.values()][0] ?? {}),
       id: 'desktop-1',
       status: 'CHECKED_IN',
       guest_name: 'Desktop Guest',
@@ -170,7 +139,7 @@ describe('two devices cannot double-book a room', () => {
     } as BookingRow);
 
     expect(await sendOutbox(a.db, a.id, cloud.deps())).toMatchObject({ sent: 0, conflicts: 1 });
-    expect(cloud.rows.size).toBe(1);
+    expect(cloud.bookings.size).toBe(1);
     const [item] = await listByStatus(a.db, 'needs_attention');
     expect(item.conflict).toMatchObject({ kind: 'room_taken', otherGuest: 'Desktop Guest' });
   });
@@ -182,8 +151,8 @@ describe('two devices cannot double-book a room', () => {
 
     const report = await sendOutbox(a.db, a.id, cloud.deps());
     expect(report).toMatchObject({ sent: 1, conflicts: 1 });
-    expect(cloud.rows.size).toBe(1);
-    expect([...cloud.rows.values()][0].guest_name).toBe('First');
+    expect(cloud.bookings.size).toBe(1);
+    expect([...cloud.bookings.values()][0].guest_name).toBe('First');
   });
 
   it('refreshes before sending, every time', async () => {
@@ -199,7 +168,7 @@ describe('two devices cannot double-book a room', () => {
     const deps = cloud.deps();
     const report = await sendOutbox(a.db, a.id, { ...deps, fetchBookings: async () => ({ ok: false, missing: false, error: 'offline' }) });
     expect(report.skipped).toBe('offline');
-    expect(cloud.rows.size).toBe(0);
+    expect(cloud.bookings.size).toBe(0);
     expect((await counts(a.db)).pending).toBe(1);
   });
 });
@@ -216,7 +185,7 @@ describe('outbox behaviour while sending', () => {
 
     // When the network comes back the same write goes out unchanged.
     expect(await sendOutbox(a.db, a.id, { ...cloud.deps(), now: () => Date.now() + 60_000 })).toMatchObject({ sent: 1 });
-    expect(cloud.rows.size).toBe(1);
+    expect(cloud.bookings.size).toBe(1);
   });
 
   it('a write the server refuses goes to Needs attention instead of looping', async () => {
@@ -235,22 +204,22 @@ describe('outbox behaviour while sending', () => {
     const saved = await createBooking(booking());
     await sendOutbox(a.db, a.id, cloud.deps());
     // The cloud already has it; a resend (app killed before the ack) is a no-op.
-    await mergeBookings(a.db, [...cloud.rows.values()], Date.now());
+    await mergeBookings(a.db, [...cloud.bookings.values()], Date.now());
     await sendOutbox(a.db, a.id, cloud.deps());
-    expect(cloud.rows.size).toBe(1);
-    expect(cloud.rows.has(saved.id)).toBe(true);
+    expect(cloud.bookings.size).toBe(1);
+    expect(cloud.bookings.has(saved.id)).toBe(true);
   });
 
   it('a cancel removes the booking from the cloud', async () => {
     await use(a);
     const saved = await createBooking(booking());
     await sendOutbox(a.db, a.id, cloud.deps());
-    expect(cloud.rows.size).toBe(1);
+    expect(cloud.bookings.size).toBe(1);
 
     const { cancelBooking } = await import('@/data/writes');
     await cancelBooking(saved.id, 'Guest cancelled by phone');
     expect(await sendOutbox(a.db, a.id, cloud.deps())).toMatchObject({ sent: 1 });
-    expect(cloud.rows.size).toBe(0);
+    expect(cloud.bookings.size).toBe(0);
     expect(await loadTable(a.db, 'bookings')).toEqual([]);
   });
 });
