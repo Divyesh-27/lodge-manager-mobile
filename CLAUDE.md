@@ -26,7 +26,7 @@ Android companion app (Capacitor) to the desktop Lodge Manager. Full spec:
 
 - `src/shared/` — byte-identical copies of `reference/logic/*`. Their
   `@/types` and `@/utils/*` imports resolve to `src/shared` through aliases
-  in `tsconfig.json`, `vite.config.ts` and `vitest.config.ts`. Do not edit
+  in `tsconfig.json` and `aliases.ts` (used by Vite and Vitest). Do not edit
   these files; `src/shared/reference.test.ts` fails if they drift from
   `reference/logic`.
 - `src/db/` — local SQLite (outbox, meta). `src/sync/` — sync status.
