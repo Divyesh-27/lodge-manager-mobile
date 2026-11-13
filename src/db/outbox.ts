@@ -1,0 +1,218 @@
+import type { SqlDb } from './types';
+
+export type OutboxOp = 'insert' | 'update' | 'delete';
+export type OutboxStatus = 'pending' | 'sending' | 'needs_attention';
+
+export interface OutboxItem<P = unknown> {
+  id: string;
+  entity: string;
+  entityId: string;
+  op: OutboxOp;
+  payload: P;
+  status: OutboxStatus;
+  attempts: number;
+  nextAttemptAt: number;
+  lastError: string | null;
+  conflict: unknown;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface Row {
+  id: string;
+  entity: string;
+  entity_id: string;
+  op: OutboxOp;
+  payload: string;
+  status: OutboxStatus;
+  attempts: number;
+  next_attempt_at: number;
+  last_error: string | null;
+  conflict: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+const fromRow = (r: Row): OutboxItem => ({
+  id: r.id,
+  entity: r.entity,
+  entityId: r.entity_id,
+  op: r.op,
+  payload: JSON.parse(r.payload),
+  status: r.status,
+  attempts: Number(r.attempts),
+  nextAttemptAt: Number(r.next_attempt_at),
+  lastError: r.last_error,
+  conflict: r.conflict ? JSON.parse(r.conflict) : null,
+  createdAt: Number(r.created_at),
+  updatedAt: Number(r.updated_at),
+});
+
+// ---------- change notification (UI refresh, no network) ----------
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+export function onOutboxChange(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+const notify = () => listeners.forEach((fn) => fn());
+
+// ---------- privacy guard ----------
+
+/**
+ * Keys that must never reach the outbox (and so never the cloud): ID images,
+ * signatures, photos, Aadhaar. Only the ID proof TYPE is allowed.
+ */
+const FORBIDDEN_KEY = /^(identityproof(url)?|identity_proof(_url)?|digitalsignature(url)?|digital_signature(_url)?|photo.*|.*aadhaar.*|.*aadhar.*|signature.*|idimage.*|id_image.*)$/i;
+
+export function findForbiddenKey(value: unknown, path = ''): string | null {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const hit = findForbiddenKey(value[i], `${path}[${i}]`);
+      if (hit) return hit;
+    }
+  } else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      if (FORBIDDEN_KEY.test(k)) return path ? `${path}.${k}` : k;
+      const hit = findForbiddenKey(v, path ? `${path}.${k}` : k);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+// ---------- retry backoff ----------
+
+const BASE_MS = 2_000;
+const MAX_MS = 5 * 60_000;
+
+/** Delay before retry number `attempts` (1-based): 2s, 4s, 8s … capped at 5 min, +0–20% jitter. */
+export function backoffMs(attempts: number, random: () => number = Math.random): number {
+  const exp = Math.min(MAX_MS, BASE_MS * 2 ** Math.max(0, attempts - 1));
+  return Math.round(exp * (1 + 0.2 * random()));
+}
+
+// ---------- API ----------
+
+export interface EnqueueInput<P> {
+  entity: string;
+  entityId: string;
+  op: OutboxOp;
+  payload: P;
+  /** Defaults to a new UUID. Pass an existing id to make a retry of the same write idempotent. */
+  id?: string;
+}
+
+export interface Clock {
+  now(): number;
+  uuid(): string;
+}
+const systemClock: Clock = { now: () => Date.now(), uuid: () => crypto.randomUUID() };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Queues a write. The same `id` enqueued twice is stored once (idempotent).
+ * Call inside the same `db.transaction` as the local write it mirrors.
+ */
+export async function enqueue<P>(db: SqlDb, input: EnqueueInput<P>, clock: Clock = systemClock): Promise<OutboxItem<P>> {
+  if (!UUID_RE.test(input.entityId)) {
+    throw new Error(`Outbox entityId must be a UUID, got "${input.entityId}"`);
+  }
+  const bad = findForbiddenKey(input.payload);
+  if (bad) throw new Error(`Refusing to queue "${bad}": ID images, signatures, photos and Aadhaar never leave the desktop.`);
+
+  const id = input.id ?? clock.uuid();
+  if (!UUID_RE.test(id)) throw new Error(`Outbox id must be a UUID, got "${id}"`);
+  const now = clock.now();
+  await db.run(
+    `INSERT INTO outbox (id, entity, entity_id, op, payload, status, attempts, next_attempt_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)
+     ON CONFLICT(id) DO NOTHING`,
+    [id, input.entity, input.entityId, input.op, JSON.stringify(input.payload), now, now, now],
+  );
+  notify();
+  const [row] = await db.query<Row>('SELECT * FROM outbox WHERE id = ?', [id]);
+  return fromRow(row) as OutboxItem<P>;
+}
+
+/** Pending items whose retry time has come, oldest first. */
+export async function listDue(db: SqlDb, now: number = Date.now(), limit = 50): Promise<OutboxItem[]> {
+  const rows = await db.query<Row>(
+    `SELECT * FROM outbox WHERE status = 'pending' AND next_attempt_at <= ?
+     ORDER BY created_at, id LIMIT ?`,
+    [now, limit],
+  );
+  return rows.map(fromRow);
+}
+
+export async function listByStatus(db: SqlDb, status: OutboxStatus): Promise<OutboxItem[]> {
+  const rows = await db.query<Row>('SELECT * FROM outbox WHERE status = ? ORDER BY created_at, id', [status]);
+  return rows.map(fromRow);
+}
+
+export async function markSending(db: SqlDb, id: string, clock: Clock = systemClock): Promise<void> {
+  await db.run(`UPDATE outbox SET status = 'sending', updated_at = ? WHERE id = ? AND status = 'pending'`, [clock.now(), id]);
+  notify();
+}
+
+/** The server accepted the write: drop it from the outbox. */
+export async function markSent(db: SqlDb, id: string): Promise<void> {
+  await db.run('DELETE FROM outbox WHERE id = ?', [id]);
+  notify();
+}
+
+/** A transient failure (network, 5xx): back to pending with a backoff. */
+export async function markFailed(db: SqlDb, id: string, error: string, clock: Clock = systemClock, random?: () => number): Promise<void> {
+  const [row] = await db.query<{ attempts: number }>('SELECT attempts FROM outbox WHERE id = ?', [id]);
+  if (!row) return;
+  const attempts = Number(row.attempts) + 1;
+  const now = clock.now();
+  await db.run(
+    `UPDATE outbox SET status = 'pending', attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ? WHERE id = ?`,
+    [attempts, now + backoffMs(attempts, random), error, now, id],
+  );
+  notify();
+}
+
+/** A conflict the user must resolve. It is not retried until resolved. */
+export async function markNeedsAttention(db: SqlDb, id: string, conflict: unknown, clock: Clock = systemClock): Promise<void> {
+  await db.run(
+    `UPDATE outbox SET status = 'needs_attention', conflict = ?, updated_at = ? WHERE id = ?`,
+    [JSON.stringify(conflict ?? null), clock.now(), id],
+  );
+  notify();
+}
+
+/** User chose Discard on a Needs attention item. */
+export async function discard(db: SqlDb, id: string): Promise<void> {
+  await db.run('DELETE FROM outbox WHERE id = ?', [id]);
+  notify();
+}
+
+/**
+ * On start-up: items left in 'sending' were interrupted (app killed mid-send).
+ * Put them back to pending; the server dedupes by id, so resending is safe.
+ */
+export async function recoverInterrupted(db: SqlDb): Promise<number> {
+  const { changes } = await db.run(`UPDATE outbox SET status = 'pending', next_attempt_at = 0 WHERE status = 'sending'`);
+  if (changes) notify();
+  return changes;
+}
+
+export interface OutboxCounts {
+  pending: number;
+  needsAttention: number;
+}
+
+export async function counts(db: SqlDb): Promise<OutboxCounts> {
+  const rows = await db.query<{ status: OutboxStatus; n: number }>(
+    'SELECT status, COUNT(*) AS n FROM outbox GROUP BY status',
+  );
+  const by = Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
+  return {
+    pending: (by.pending ?? 0) + (by.sending ?? 0),
+    needsAttention: by.needs_attention ?? 0,
+  };
+}
