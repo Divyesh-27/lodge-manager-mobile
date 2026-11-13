@@ -1,0 +1,19 @@
+node_modules/
+dist/
+coverage/
+*.log
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# Android signing — never commit
+*.jks
+*.keystore
+keystore.properties
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.idea/
