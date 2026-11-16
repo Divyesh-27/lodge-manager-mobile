@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, LogOut, Moon, RefreshCw, Sun, SunMoon, TriangleAlert } from 'lucide-react';
+import { ChartColumn, ChevronRight, CloudCheck, LogOut, Moon, RefreshCw, Sun, SunMoon, TriangleAlert } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { SyncChip } from '@/components/SyncChip';
 import { Button, Row, Section } from '@/components/ui';
@@ -11,7 +11,9 @@ import * as cloud from '@/sync/cloud';
 import { clearLocalData, stopSync, syncNow } from '@/sync/engine';
 import type { SyncStatus } from '@/sync/useSyncStatus';
 import type { ThemePref } from '@/theme/theme';
+import { CloudCheckSheet } from './CloudCheckSheet';
 import { NeedsAttentionSheet } from './NeedsAttentionSheet';
+import { RevenueScreen } from './revenue/RevenueScreen';
 
 const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'system', label: 'System', Icon: SunMoon },
@@ -19,13 +21,37 @@ const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'dark', label: 'Dark', Icon: Moon },
 ];
 
+const ACCESS_LABEL = {
+  unknown: 'Checking…',
+  staff: 'The lodge account (staff list)',
+  open: 'Open (staff-only not switched on yet)',
+  denied: 'Not on the staff list',
+};
+
+function NavRow({ icon, title, subtitle, onClick }: { icon: React.ReactNode; title: string; subtitle: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-[64px] w-full items-center gap-3 border-b px-4 text-left last:border-b-0 active:bg-secondary">
+      <span className="text-accent" aria-hidden>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-base font-semibold">{title}</span>
+        <span className="block truncate text-sm text-muted-foreground">{subtitle}</span>
+      </span>
+      <ChevronRight size={20} aria-hidden />
+    </button>
+  );
+}
+
 const REALTIME_LABEL = { off: 'Off', connecting: 'Connecting…', live: 'Live', down: 'Down (polling every 60 s)' };
 
 export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; theme: ThemePref; onTheme: (t: ThemePref) => void; email: string | null }) {
   const [local, setLocal] = useState<LocalDb | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [attentionOpen, setAttentionOpen] = useState(false);
-  const { lastSyncAt, pulling, sending, pullError, realtime, missingTables, needsAttention } = useData();
+  const [revenueOpen, setRevenueOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const { lastSyncAt, pulling, sending, pullError, realtime, missingTables, needsAttention, access } = useData();
 
   useEffect(() => {
     void getLocalDb().then(setLocal).catch(() => undefined);
@@ -68,6 +94,11 @@ export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; 
           </button>
         )}
 
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <NavRow icon={<ChartColumn size={20} />} title="Revenue" subtitle="Daily, monthly and yearly, as on the desktop" onClick={() => setRevenueOpen(true)} />
+          <NavRow icon={<CloudCheck size={20} />} title="Cloud check" subtitle="Counts on this phone next to the cloud" onClick={() => setCheckOpen(true)} />
+        </div>
+
         <Section
           title="Sync"
           action={
@@ -95,6 +126,7 @@ export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; 
 
         <Section title="Account">
           <Row label="Signed in as">{email ?? '-'}</Row>
+          <Row label="Access">{ACCESS_LABEL[access]}</Row>
           <div className="p-2">
             <Button variant="outline" className="w-full" onClick={() => void signOut()} disabled={signingOut}>
               <LogOut size={18} aria-hidden /> {signingOut ? 'Signing out…' : 'Sign out'}
@@ -131,6 +163,8 @@ export function MoreScreen({ sync, theme, onTheme, email }: { sync: SyncStatus; 
       </div>
 
       <NeedsAttentionSheet open={attentionOpen} onClose={() => setAttentionOpen(false)} />
+      <CloudCheckSheet open={checkOpen} onClose={() => setCheckOpen(false)} />
+      {revenueOpen && <RevenueScreen onClose={() => setRevenueOpen(false)} />}
     </div>
   );
 }

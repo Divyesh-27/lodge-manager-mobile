@@ -109,6 +109,42 @@ export async function fetchBookings(retentionDays: number = RETENTION_DAYS, now:
   return { ok: true, rows: (data ?? []) as BookingRow[] };
 }
 
+// ---------- counts (More > Cloud check) ----------
+
+export type CountKey = 'rooms' | 'activeBookings' | 'history' | 'employees' | 'revenueDays';
+export type CountResult = { ok: true; count: number } | { ok: false; missing: boolean; error?: string };
+
+/**
+ * How many rows the cloud has, counted the same way the phone keeps them:
+ * history over the same 30-day window, employees not soft-deleted.
+ * A HEAD request with an exact count: no rows are downloaded.
+ */
+export async function countCloud(key: CountKey, retentionDays: number = RETENTION_DAYS, now: Date = new Date()): Promise<CountResult> {
+  try {
+    const c = client();
+    const head = { count: 'exact' as const, head: true };
+    const cutoff = new Date(now.getTime() - retentionDays * 86_400_000).toISOString();
+    const query =
+      key === 'rooms'
+        ? c.from('rooms').select('id', head)
+        : key === 'activeBookings'
+          ? c.from('bookings').select('id', head).or('status.neq.COMPLETED,status.is.null')
+          : key === 'history'
+            ? c.from('bookings').select('id', head).eq('status', 'COMPLETED').gte('checkout_date', cutoff)
+            : key === 'employees'
+              ? c.from('employees').select('id', head).is('deleted_at', null)
+              : c.from('revenue_daily').select('id', head);
+    const { count, error } = await query;
+    if (error) {
+      const r = classify(error);
+      return r.ok ? { ok: true, count: 0 } : { ok: false, missing: r.missing, error: r.missing ? undefined : r.error };
+    }
+    return { ok: true, count: count ?? 0 };
+  } catch (e) {
+    return { ok: false, missing: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 // ---------- writes ----------
 
 export type WriteOutcome = { ok: true } | { ok: false; retry: boolean; error: string };

@@ -30,7 +30,9 @@ RULES (go into CLAUDE.md)
 - (v2) Money: GST and billing match the desktop's exact round2 float
   arithmetic, proven with tests against desktop-computed fixtures. Integer
   paise only where the desktop already uses it (salary). Show rupees.
-- Dates use local time, shown as DD-MM-YYYY.
+- Dates use local time, shown as DD-MM-YYYY, with times on a 12-hour
+  clock ("14-11-2026, 5:02 AM"). The app has its own date and time picker;
+  Android's native inputs follow the phone's locale and are not used.
 - The app holds only the Supabase URL and the publishable key. No
   service_role key, no secrets in the repo. .env stays out of git.
 - (v2) Never bump a row's version above what was last pulled. Mobile
@@ -57,13 +59,18 @@ The desktop CODE is the truth, not its documents:
 MOBILE_APP_SOURCE_OF_TRUTH.md in the desktop repo is STALE (wrong status
 colours, wrong AC-to-Non-AC amounts). Do not follow it.
 
-ROLES (v2)
-No role restrictions. Any signed-in staff account sees and can do
-everything. The desktop's app_roles are not used for gating on the phone.
+ONE ACCOUNT (v2, 16-11-2026)
+One Supabase account signs in on the desktop and on the phone. No roles,
+no per-user data, nothing records who did what. The desktop's app_users and
+app_roles are not used by the phone. The account must be on the desktop's
+staff_allowlist; if it is not, the phone stops on a "This account can't
+sync" screen instead of pulling (under staff-only RLS a non-staff account
+reads zero rows, which would empty the phone's cache).
 
 SCREENS (bottom tabs: Dashboard, Room Cards, Calendar, Bookings, Staff,
 More)
-1. Sign-in: Supabase email and password. The session is kept in secure
+1. Sign-in: the lodge account's email and password, the same as on the
+   desktop. The session is kept in secure
    storage (Android Keystore-backed). An optional app lock (fingerprint
    or PIN).
 2. Dashboard: counts (Occupied, Reserved, Available, Cleaning,
@@ -121,14 +128,20 @@ More)
    second copy of that rule.
 9. More: sync chip (Synced, Pending N, Offline, Needs attention N), the
    Needs attention list with resolve actions, last sync, app version,
-   check for updates, sign out.
+   check for updates, sign out. Revenue (screen 11). Cloud check: rooms,
+   active bookings, history (30 days), employees and revenue days counted
+   on the phone and in the cloud, with any difference explained (changes
+   still waiting to send) or flagged.
 10. (v2) Billing: checkout with GST, discounts, extras, advances; the A4
    PDF; History with search and date range; re-share a past bill.
-11. (v2) Revenue: the desktop's metrics (total, cash, online) by day,
-   month, custom range.
+11. (v2) Revenue: the same figures as the desktop's Revenue screen
+   (Daily, Monthly, Yearly; Total = Cash + Online; distinct bookings in the
+   period; breakdown percentages), read from revenue_daily, which the
+   desktop publishes. The phone never computes revenue from its own 30 days
+   of history. No password gate (that would put a password in the APK).
 12. (v2) Admin: rooms (add, edit, delete, maintenance), categories and
-   bed types, rate modes and per-mode rates, invoice and GST settings,
-   users.
+   bed types, rate modes and per-mode rates, invoice and GST settings.
+   (No users: one account.)
 13. (v2) Guest-form inbox: submissions from the guest form, accept one
    and turn it into a booking (prefilled form), or discard it.
 
@@ -201,21 +214,21 @@ SYNC AND OFFLINE
   desktop adopts a booking's locked rates when it imports it.
 
 SECURITY
-- Supabase Auth users from the staff allowlist. Every table is staff-only
-  through RLS (authenticated users present in the allowlist). Storage is
-  private with signed links. Today Supabase is still open to anyone with
-  the app key; the desktop repo owns the schema and the fix. Build
-  against the intended staff-only design and never weaken security to
-  make something work.
+- One Supabase Auth account, on the desktop's staff_allowlist. Every
+  table is staff-only through RLS (public.is_staff()). Storage is private
+  with signed links. The desktop applied this on 16-11-2026
+  (20261116000000_staff_only_access.sql); the phone calls
+  claim_staff_seat() after sign-in and before every pull. Never weaken
+  security to make something work.
 - Sign-out warns if the outbox isn't empty and clears the cache when it
   completes.
 
 BACKEND AND DESKTOP WORK THAT MOBILE DEPENDS ON
-See docs/BACKEND_CONTRACT.md. In short: staff-only RLS and an allowlist;
-the slim booking payload (no base64, with locked rates, bill prefix, ID
-pending flag); staff and salary tables; rate modes and per-mode rates;
-guest_submissions; signed links and the ID photo claim; realtime on the
-new tables.
+See docs/BACKEND_CONTRACT.md. In short: staff-only RLS and the allowlist
+(done); the slim booking payload with locked rates and the phone columns
+(done); rate modes (done); staff and salary tables; revenue_daily;
+guest_submissions; signed links and the ID photo claim; realtime and the
+staff policies on every new table.
 
 NON-FUNCTIONAL
 Any screen opens in under 300 ms with 25 rooms and a year of history.

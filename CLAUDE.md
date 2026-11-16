@@ -20,11 +20,16 @@ Android companion app (Capacitor) to the desktop Lodge Manager. Full spec:
 - Money: GST and billing use the desktop's exact round2 float arithmetic,
   tested against desktop-computed fixtures. Integer paise only where the
   desktop already uses it (salary). Show rupees.
-- Dates use local time, shown as DD-MM-YYYY.
+- Dates use local time, shown as DD-MM-YYYY with a 12-hour time
+  ("14-11-2026, 5:02 AM"). Use src/lib/datetime.ts and
+  components/DateTimeField.tsx; never a native date/time input (they follow
+  the phone's locale).
 - Never bump a row's version above what was last pulled. Mobile writes
   carry source = 'mobile' and the device id.
 - Every Supabase call goes through src/sync/cloud.ts.
-- No role gating: any signed-in staff user sees everything.
+- One account: the same Supabase account signs in on desktop and phone.
+  No roles, no users, no created_by/handled_by. Sync only runs after
+  claim_staff_seat() says the account is on staff_allowlist.
 - The desktop CODE is the truth. MOBILE_APP_SOURCE_OF_TRUTH.md in the
   desktop repo is stale; don't follow it.
 - The app holds only the Supabase URL and the publishable key. No

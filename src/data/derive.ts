@@ -15,6 +15,7 @@ import type {
 } from '@/types';
 import { DEFAULT_RATE_MODES, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { STAFF_TABLES, type CloudTable, type CloudTables } from './cloudRows';
+import { revenueDayFromRow, type RevenueDay } from './revenueMappers';
 import {
   bookingFromRow,
   historyFromRow,
@@ -65,6 +66,11 @@ export interface DerivedData {
   salaryPayments: SalaryPayment[];
   /** False while any staff table is missing in the cloud: the screen stays read-only. */
   staffSynced: boolean;
+
+  /** Days with money in them, oldest first. */
+  revenueDays: RevenueDay[];
+  /** False until the desktop publishes revenue_daily. */
+  revenueSynced: boolean;
 }
 
 const roomSort = (a: Room, b: Room) => a.roomNo.localeCompare(b.roomNo, undefined, { numeric: true });
@@ -139,7 +145,12 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     salaryAdjustments: (rows.salary_adjustments ?? []).map(adjustmentFromRow),
     salaryPayments: (rows.salary_payments ?? []).map(paymentFromRow),
     staffSynced: STAFF_TABLES.every((t) => !missingTables.has(t)),
+    revenueDays: (rows.revenue_daily ?? [])
+      .map(revenueDayFromRow)
+      .filter((d): d is RevenueDay => d !== null)
+      .sort((a, b) => a.day.localeCompare(b.day)),
+    revenueSynced: !missingTables.has('revenue_daily'),
   };
 }
 
-export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', ...STAFF_TABLES]));
+export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', ...STAFF_TABLES, 'revenue_daily']));

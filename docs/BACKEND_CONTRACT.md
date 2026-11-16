@@ -26,44 +26,49 @@ Conventions used by both sides
   old row.
 
 ----------------------------------------------------------------------
-## 1. Security: staff-only access
+## 1. One account, staff-only access
 
-Required before the APK leaves the building. The phone is built for this
-design and does not depend on anon access.
+**One Supabase account** signs in on the desktop and on the phone. There
+are no roles and no per-user data: whoever is signed in can do everything,
+and nothing records which person did what (`created_by` stays null, see
+2.1).
 
-1. A staff allowlist tied to Supabase Auth:
+Built by the desktop in `20261116000000_staff_only_access.sql`, and the
+phone uses it as is:
 
-   ```sql
-   ALTER TABLE public.app_users ADD COLUMN IF NOT EXISTS auth_user_id UUID UNIQUE;
-   ALTER TABLE public.app_users ADD COLUMN IF NOT EXISTS email TEXT;
-   CREATE OR REPLACE FUNCTION public.is_staff() RETURNS BOOLEAN
-   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-     SELECT EXISTS (
-       SELECT 1 FROM public.app_users
-       WHERE auth_user_id = auth.uid() AND status = 'active'
-     );
-   $$;
-   ```
+- `public.staff_allowlist (email, user_id, note)` holds the one account's
+  e-mail. Add it once in the SQL editor (the commented INSERT at the end of
+  that migration).
+- `public.claim_staff_seat()` links the auth user id on first sign-in and
+  returns whether the caller is staff. **The phone calls it right after
+  sign-in and before every pull or send.**
+  - `true`: sync runs.
+  - `false`: the phone stops on a "This account can't sync" screen and
+    does not pull. Under the staff-only RLS every read from a non-staff
+    account returns ZERO rows rather than an error, and pulling would make
+    the phone replace its cached rooms and settings with nothing.
+  - function missing (`PGRST202`): the migration is not applied yet, so the
+    old open access still works; the phone syncs and More shows "Access:
+    Open".
+- Every table gets the `staff_all` (permissive) and `staff_only`
+  (restrictive) policies on `public.is_staff()`.
 
-   The desktop creates the Supabase Auth user (email + password) from
-   Admin > Users and stores `auth_user_id` and `email` on the `app_users`
-   row. The phone signs in with that email and password.
+> **New tables need the same two policies.** That migration's list covers
+> the tables that exist today. Every table below that does not exist yet
+> (`employees`, `attendance`, `salary_advances`, `borrows`,
+> `salary_adjustments`, `salary_payments`, `staff_roles`, `shifts`,
+> `guest_submissions`, `revenue_daily`) needs `ENABLE ROW LEVEL SECURITY`,
+> `GRANT ... TO authenticated` and the `staff_all` / `staff_only` policies
+> in the migration that creates it. Without the GRANT the phone's reads fail
+> with a permission error and the table shows as an error in More > Cloud
+> check.
 
-2. On every public table (existing and new): drop the `TEMP sync access`
-   policies, `REVOKE ALL ... FROM anon`, and
-   `CREATE POLICY staff_all ON <table> FOR ALL TO authenticated USING (public.is_staff()) WITH CHECK (public.is_staff());`
+Storage: `identity-proofs` stays private. The phone reads photos only
+through `createSignedUrl` (60 s), checks the bucket with
+`storage.getBucket('identity-proofs')`, and refuses to upload if
+`public = true` or the bucket is missing.
 
-3. Storage: bucket `identity-proofs` stays `public = false`. Replace the
-   `TEMP guest media sync access` policy with staff-only
-   `SELECT, INSERT, UPDATE, DELETE` on `storage.objects` where
-   `bucket_id = 'identity-proofs' AND public.is_staff()`. The phone reads
-   photos only through `createSignedUrl` (60 s). It checks the bucket
-   with `storage.getBucket('identity-proofs')` and refuses to upload if
-   `public = true` or the bucket is missing.
-
-4. The desktop itself must sign in (service account email + password
-   stored in the OS keychain), because once anon is revoked its sync
-   stops otherwise.
+The `app_users` / `app_roles` tables are not used by the phone at all.
 
 ----------------------------------------------------------------------
 ## 2. Bookings: slim payload, locked rates, phone fields
@@ -85,7 +90,7 @@ design and does not depend on anon access.
 | `id_photo_uploaded_at` | `TIMESTAMPTZ` | When the phone finished the upload. The phone shows "ID photo expired, capture again at the desk" when `id_pending` and this is older than 7 days. |
 | `cancelled_at` | `TIMESTAMPTZ` | Set by whoever cancels. |
 | `cancel_reason` | `TEXT` | Required by the phone when cancelling. |
-| `created_by` | `TEXT` | `app_users.id` of the signed-in user, or `'desktop'`. |
+| `created_by` | `TEXT` | Not used: one account on both apps, so the phone always sends NULL. (The column exists; nothing needs to fill it.) |
 
 ### 2.2 Columns the desktop must START FILLING
 
@@ -368,15 +373,78 @@ CREATE TABLE public.guest_submissions (
   days NUMERIC,
   room_preference TEXT, notes TEXT,
   submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  converted_booking_id TEXT, handled_by TEXT, handled_at TIMESTAMPTZ,
+  converted_booking_id TEXT, handled_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ, version INTEGER, device TEXT, source TEXT
 );
 ```
 
 The guest form inserts with an `anon`-scoped INSERT-only policy limited
-to this table (no SELECT). Staff read and update. The phone sets
-`status = 'converted'`, `converted_booking_id`, `handled_by`, `handled_at`
-when it accepts one, or `status = 'discarded'`.
+to this table (no SELECT). Because the staff-only migration revokes anon by
+default on new tables, this migration must `GRANT INSERT ON
+public.guest_submissions TO anon` explicitly. Staff read and update. The
+phone sets `status = 'converted'`, `converted_booking_id` and `handled_at`
+when it accepts one, or `status = 'discarded'`. (No `handled_by`: one
+account on both apps.)
+
+----------------------------------------------------------------------
+## 5a. Revenue: `revenue_daily`
+
+The phone shows the same figures as the desktop's Revenue screen. It
+cannot compute them itself, because it keeps only 30 days of history and
+the desktop's figures come from all of `history` plus active bookings. So
+the desktop publishes one row per day with money in it:
+
+```sql
+CREATE TABLE public.revenue_daily (
+  id            TEXT PRIMARY KEY,                -- the day, 'YYYY-MM-DD' (local)
+  day           TEXT NOT NULL UNIQUE,            -- same value as id
+  cash          NUMERIC NOT NULL DEFAULT 0,
+  online        NUMERIC NOT NULL DEFAULT 0,
+  total         NUMERIC NOT NULL DEFAULT 0,      -- cash + online
+  booking_ids   TEXT[] NOT NULL DEFAULT '{}',    -- distinct bookings with money that day
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ,
+  version INTEGER, device TEXT, source TEXT
+);
+-- plus RLS, GRANT to authenticated, staff_all / staff_only (section 1),
+-- REPLICA IDENTITY FULL and the supabase_realtime publication.
+```
+
+**How each day is filled: exactly `Revenue.tsx` `revenueData`, applied to a
+single day.** For that day:
+
+1. every active booking: each `advancePayments[]` entry whose
+   `parseRevenueDate(p.date).ymd` is the day; if the booking has no
+   payment list but `advance > 0`, the whole `advance` counted on its
+   `checkIn` day, as cash;
+2. every history record: the same for its advances, plus the checkout
+   remainder `finalAmount - (sum of advances, or advance)` when it is > 0,
+   on its `checkoutDate` day, by its `payMode`;
+3. cash when `!payMode || payMode.toLowerCase() === 'cash'`, otherwise online;
+4. `booking_ids`: the distinct ids of the bookings that added money that day.
+
+Recompute and upsert the affected days whenever an advance is added, a
+booking is checked out, edited or deleted, or history is edited or deleted.
+Delete a day's row when it falls to zero. A one-time backfill over all
+history is needed so past months and years show.
+
+Please move that calculation out of the component into
+`src/utils/revenueUtils.ts` while doing this, so the screen and the
+publisher share one function; the phone will then copy that file into
+`src/shared` unchanged, as it does with the other rules.
+
+`booking_ids` matters: the desktop counts "N booking(s) found" over the
+whole period, so a booking that paid an advance on the 3rd and settled on
+the 5th counts once in that month. Summing per-day counts would count it
+twice. If only a `booking_count INTEGER` is sent, the phone still works but
+labels the monthly and yearly booking number "may count a booking twice".
+
+The phone sums `cash` and `online` over the days of a period and rounds to
+paise once at the end; Total is cash + online, as on the desktop.
+
+The desktop Revenue screen sits behind a hard-coded password. The phone does
+not copy it (it would be a password inside the APK); the phone is already
+behind the account sign-in, and the app lock (PRD screen 1) covers a phone
+left unlocked.
 
 ----------------------------------------------------------------------
 ## 6. ID photo claim (desktop side)
@@ -413,21 +481,25 @@ check both apps run against `bookings` before saving.
 
 `rooms`, `room_statuses`, `room_categories`, `room_bed_types`,
 `invoice_settings` (single row `default-settings`), `room_holds`,
-`app_users` (own row only is enough; see 1), `bookings` (with section 2).
+`bookings` (with section 2). `app_users` and `app_roles` are not read.
 The legacy `staff` and `staff_logs` tables are ignored by the phone.
 
 The phone needs these in realtime: `bookings`, `rooms`, `room_statuses`,
 `invoice_settings`, `room_holds`, `rate_modes`, `room_mode_rates`,
 `employees`, `attendance`, `salary_advances`, `borrows`,
-`salary_adjustments`, `salary_payments`, `guest_submissions`.
+`salary_adjustments`, `salary_payments`, `guest_submissions`,
+`revenue_daily`.
 
 ----------------------------------------------------------------------
 ## 8. Order of work that unblocks the phone
 
-1. 2.3 (stop sending base64) and 2.7 (replica identity): bookings sync
-   starts working at all. Unblocks Phase 1 fully.
-2. 2.1 + 2.2 (new columns, locked rates), 3 (rate modes). Unblocks
-   Phase 2 bookings with correct rates and Phase 4 billing.
-3. 1 (staff-only). Required before the APK is used outside testing.
+1. 2.3 (stop sending base64) and 2.7 (replica identity): DONE on the
+   desktop (a877abd). Unblocks Phase 1.
+2. 2.1 + 2.2 (new columns, locked rates), 3 (rate modes): DONE on the
+   desktop (d117842). Unblocks Phase 2 and Phase 4 billing.
+3. 1 (staff-only): DONE on the desktop (20261116). Remaining: add the
+   one account to `staff_allowlist`, and give every new table the staff
+   policies.
 4. 4 (staff). Unblocks Phase 3.
-5. 5 and 6. Unblocks Phase 5.
+5. 5a (`revenue_daily`). Unblocks the phone's Revenue screen.
+6. 5 and 6. Unblocks Phase 5.

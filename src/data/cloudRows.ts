@@ -258,6 +258,28 @@ export interface SalaryPaymentRow extends Bookkeeping, SoftDeletable {
   last_working_date: string | null;
 }
 
+// ---------- revenue (docs/BACKEND_CONTRACT.md 5a; the desktop is adding it) ----------
+
+/**
+ * One row per local calendar day, written by the desktop with exactly the
+ * rules of its Revenue screen. The phone only adds days up; it never
+ * computes revenue from bookings, because it keeps only 30 days of history.
+ */
+export interface RevenueDailyRow extends Bookkeeping {
+  /** The day, 'YYYY-MM-DD'. */
+  id: string;
+  /** Same as id when present; read as a fallback name too. */
+  day?: string | null;
+  date?: string | null;
+  cash: number | string | null;
+  online: number | string | null;
+  total?: number | string | null;
+  /** Distinct bookings with money on this day, so a month can count each booking once. */
+  booking_ids?: string[] | null;
+  /** Only a fallback when booking_ids is not sent: summing counts over days can count a booking twice. */
+  booking_count?: number | null;
+}
+
 /** Tables the phone caches, with their row types. */
 export interface CloudTables {
   bookings: BookingRow;
@@ -276,6 +298,7 @@ export interface CloudTables {
   borrows: BorrowRow;
   salary_adjustments: SalaryAdjustmentRow;
   salary_payments: SalaryPaymentRow;
+  revenue_daily: RevenueDailyRow;
 }
 
 export type CloudTable = keyof CloudTables;
@@ -302,6 +325,7 @@ export const CLOUD_TABLES: CloudTable[] = [
   'room_mode_rates',
   'bookings',
   ...STAFF_TABLES,
+  'revenue_daily',
 ];
 
 /**
@@ -318,7 +342,8 @@ export const SNAPSHOT_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>([
   'rate_modes',
   'room_mode_rates',
   ...STAFF_TABLES,
+  'revenue_daily',
 ]);
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
-export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', ...STAFF_TABLES]);
+export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', ...STAFF_TABLES, 'revenue_daily']);
