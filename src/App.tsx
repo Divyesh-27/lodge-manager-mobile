@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { BedDouble, CalendarDays, CircleCheck, ClipboardList, Ellipsis, LayoutDashboard, Users } from 'lucide-react';
 import { useAuth } from '@/auth/useAuth';
-import { resetData } from '@/data/store';
+import { resetData, useData } from '@/data/store';
 import { handleBack } from '@/lib/backStack';
 import { BookingForm, type BookingPrefill } from '@/screens/booking/BookingForm';
 import { BookingsScreen } from '@/screens/BookingsScreen';
@@ -12,6 +12,7 @@ import { MoreScreen } from '@/screens/MoreScreen';
 import { StaffScreen } from '@/screens/staff/StaffScreen';
 import { RoomCardsScreen } from '@/screens/roomCards/RoomCardsScreen';
 import { SignInScreen } from '@/screens/SignInScreen';
+import { AccessDeniedScreen } from '@/screens/AccessDeniedScreen';
 import { startSync, stopSync } from '@/sync/engine';
 import { useSyncStatus } from '@/sync/useSyncStatus';
 import { useTheme } from '@/theme/theme';
@@ -33,6 +34,7 @@ export default function App() {
   const [newBooking, setNewBooking] = useState<BookingPrefill | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const sync = useSyncStatus();
+  const access = useData((s) => s.access);
   const { pref, choose } = useTheme();
 
   const tabRef = useRef(tab);
@@ -71,6 +73,7 @@ export default function App() {
     return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Starting…</div>;
   }
   if (auth.status !== 'signedIn') return <SignInScreen />;
+  if (access === 'denied') return <AccessDeniedScreen email={auth.email} />;
 
   return (
     <div className="flex h-full flex-col">

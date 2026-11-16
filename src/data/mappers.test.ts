@@ -37,7 +37,8 @@ describe('bookingFromRow (matches desktop realtimeSync mapping)', () => {
   });
   it('reads the contract columns when present', () => {
     const b = bookingFromRow(desktopRow({ bill_prefix: 'M', id_pending: true, created_by: 'u1' }));
-    expect(b).toMatchObject({ billPrefix: 'M', idPending: true, createdBy: 'u1' });
+    expect(b).toMatchObject({ billPrefix: 'M', idPending: true });
+    expect(b).not.toHaveProperty('createdBy');
     expect(bookingFromRow(desktopRow()).billPrefix).toBeUndefined();
   });
 });

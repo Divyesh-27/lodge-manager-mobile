@@ -1,3 +1,5 @@
+import { formatInstant } from './datetime';
+
 /** Rupees for the UI: ₹1,600 or ₹1,600.50. Invoices use the desktop's own formatting. */
 export function formatRupees(n: number | null | undefined): string {
   const v = Number(n) || 0;
@@ -27,17 +29,12 @@ export function weekdayShort(dateStr: string): string {
   return d ? DAYS[d.getDay()] : '';
 }
 
-/** Local "HH:mm" of a check-in string, or "" when it has no time. */
-export function timeOf(dateTime: string | undefined): string {
-  const m = /T(\d{2}:\d{2})/.exec(dateTime ?? '');
-  return m ? m[1] : '';
-}
 
-/** "2 min ago", "Just now", "3 h ago", or the time. */
+/** "2 min ago", "Just now", "3 h ago", or "16-11-2026, 10:04 AM". */
 export function relativeTime(epochMs: number, now: number = Date.now()): string {
   const s = Math.max(0, Math.round((now - epochMs) / 1000));
   if (s < 45) return 'Just now';
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86_400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(epochMs).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return formatInstant(epochMs);
 }

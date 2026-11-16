@@ -111,11 +111,10 @@ export async function createBooking(input: NewBookingInput, now: Date = new Date
     updated_at: now.toISOString(),
     version: 1,
     source: 'mobile',
-    createdBy: c.userId,
   };
 
   const snapshot = snapshotForNewBooking(input.roomNos);
-  const row = bookingToRow(booking, { deviceId: c.deviceId, snapshot, createdBy: c.userId });
+  const row = bookingToRow(booking, { deviceId: c.deviceId, snapshot });
   await commit(c, row, 'insert');
   return booking;
 }

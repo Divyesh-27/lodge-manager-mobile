@@ -96,24 +96,31 @@ export function NumberField({
           value={text}
           onChange={(e) => apply(e.target.value)}
           inputMode="decimal"
-          className="min-h-[52px] w-full rounded-lg border-0 bg-transparent px-4 text-base"
+          size={1}
+          className="min-h-[52px] w-full min-w-0 rounded-lg border-0 bg-transparent px-4 text-base"
         />
       </span>
     </Field>
   );
 }
 
-/** Nights, persons: big minus/plus either side of the number. */
+/**
+ * Nights, persons: big minus/plus either side of the number.
+ * A fixed three-column grid, so the row always fits (360 dp wide and up): an
+ * <input> has a built-in minimum width of about 20 characters that a flex
+ * child will not shrink below, which pushed the + button off the screen.
+ */
 export function Stepper({ label, value, onChange, min = 1, max = 99 }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number }) {
   const set = (v: number) => onChange(Math.min(max, Math.max(min, v)));
   return (
     <Field label={label}>
-      <span className="flex items-center gap-2">
+      <span className="grid grid-cols-[52px_minmax(0,1fr)_52px] items-center gap-2">
         <button
           type="button"
           onClick={() => set(value - 1)}
+          disabled={value <= min}
           aria-label={`One fewer ${label.toLowerCase()}`}
-          className="h-[52px] w-[52px] shrink-0 rounded-lg bg-secondary text-2xl font-bold text-secondary-foreground active:opacity-80"
+          className="h-[52px] w-[52px] rounded-lg bg-secondary text-2xl font-bold text-secondary-foreground active:opacity-80 disabled:opacity-40"
         >
           −
         </button>
@@ -121,13 +128,16 @@ export function Stepper({ label, value, onChange, min = 1, max = 99 }: { label: 
           value={Number.isFinite(value) ? value : min}
           onChange={(e) => set(Number(e.target.value.replace(/\D/g, '')) || min)}
           inputMode="numeric"
-          className="min-h-[52px] flex-1 rounded-lg border bg-background text-center text-xl font-bold"
+          size={1}
+          aria-label={label}
+          className="min-h-[52px] w-full min-w-0 rounded-lg border bg-background text-center text-xl font-bold"
         />
         <button
           type="button"
           onClick={() => set(value + 1)}
+          disabled={value >= max}
           aria-label={`One more ${label.toLowerCase()}`}
-          className="h-[52px] w-[52px] shrink-0 rounded-lg bg-secondary text-2xl font-bold text-secondary-foreground active:opacity-80"
+          className="h-[52px] w-[52px] rounded-lg bg-secondary text-2xl font-bold text-secondary-foreground active:opacity-80 disabled:opacity-40"
         >
           +
         </button>

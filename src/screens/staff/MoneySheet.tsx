@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DateField } from '@/components/DateTimeField';
 import { NumberField, TextField } from '@/components/fields';
 import { Button, Notice, Sheet } from '@/components/ui';
 import { addBorrow, addSalaryAdvance } from '@/data/staffWrites';
@@ -45,12 +46,7 @@ export function MoneySheet({ employee, kind, today, onClose }: { employee: Emplo
   return (
     <Sheet open={!!employee} onClose={close} title={`${kind === 'advance' ? 'Advance' : 'Borrow'} for ${employee?.name ?? ''}`}>
       <NumberField label="Amount" prefix="₹" value={amount} onChange={setAmount} />
-      <label className="block">
-        <span className="mb-1 block text-sm font-semibold">
-          Date <span className="font-normal text-muted-foreground">{date !== today ? '(backdated)' : ''}</span>
-        </span>
-        <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="min-h-[52px] w-full rounded-lg border bg-background px-4 text-base" />
-      </label>
+      <DateField label="Date" hint={date !== today ? 'backdated' : undefined} value={date} max={today} onChange={setDate} />
       <TextField label="Reason" hint="optional" value={reason} onChange={setReason} />
       <Notice>
         {kind === 'advance'

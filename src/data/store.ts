@@ -21,6 +21,8 @@ export interface SyncMeta {
   pendingIds: string[];
   /** Conflicts waiting for the user (More > Needs attention). */
   needsAttention: OutboxItem[];
+  /** Whether the signed-in account may sync (see cloud.claimSeat). */
+  access: 'unknown' | 'staff' | 'open' | 'denied';
 }
 
 export type DataState = DerivedData & SyncMeta;
@@ -38,6 +40,7 @@ export const useData = create<DataState>()(() => ({
   holds: [],
   pendingIds: [],
   needsAttention: [],
+  access: 'unknown',
 }));
 
 export function resetData() {
@@ -50,5 +53,6 @@ export function resetData() {
     holds: [],
     pendingIds: [],
     needsAttention: [],
+    access: 'unknown',
   });
 }

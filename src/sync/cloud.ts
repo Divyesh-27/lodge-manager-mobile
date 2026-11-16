@@ -40,6 +40,34 @@ export function onAuthChange(cb: (session: Session | null) => void): () => void 
   return () => data.subscription.unsubscribe();
 }
 
+/**
+ * One account signs in on the desktop and the phone. Once the desktop's
+ * staff-only migration is applied, that account must be on
+ * public.staff_allowlist, and claim_staff_seat() links it on first sign-in.
+ *
+ * - 'staff'  : on the allowlist, full access.
+ * - 'open'   : the staff-only migration is not applied yet (the function
+ *              does not exist), so the old open access still applies.
+ * - 'denied' : signed in, but not on the allowlist. Under RLS every read then
+ *              returns ZERO rows instead of an error, so the phone must not
+ *              pull, or it would replace its cached rooms with nothing.
+ * - 'error'  : could not ask (offline); try again later.
+ */
+export type AccessResult = { kind: 'staff' | 'open' | 'denied' } | { kind: 'error'; message: string };
+
+export async function claimSeat(): Promise<AccessResult> {
+  try {
+    const { data, error } = await client().rpc('claim_staff_seat');
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883' || /could not find the function/i.test(error.message)) return { kind: 'open' };
+      return { kind: 'error', message: error.message };
+    }
+    return { kind: data === true ? 'staff' : 'denied' };
+  } catch (e) {
+    return { kind: 'error', message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 function friendlyAuthError(msg: string): string {
   const m = msg.toLowerCase();
   if (m.includes('invalid login')) return 'Wrong email or password.';

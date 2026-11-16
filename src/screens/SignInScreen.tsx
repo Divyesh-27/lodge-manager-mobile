@@ -25,7 +25,7 @@ export function SignInScreen() {
       <div className="flex flex-1 flex-col items-center justify-center text-center">
         <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">Lodge Manager</div>
         <h1 className="mt-2 text-3xl font-bold">Hotel Mauli</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Sign in with your staff account.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Sign in with the lodge account: the same email and password as the desktop.</p>
       </div>
 
       {/* Form in the lower half, within thumb reach. */}
@@ -52,7 +52,7 @@ export function SignInScreen() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="min-h-[52px] flex-1 rounded-lg border-0 bg-transparent px-4 text-base"
+              className="min-h-[52px] w-full min-w-0 flex-1 rounded-lg border-0 bg-transparent px-4 text-base"
               required
             />
             <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'} className="flex h-12 w-12 items-center justify-center text-muted-foreground">

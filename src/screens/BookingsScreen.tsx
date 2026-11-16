@@ -5,7 +5,8 @@ import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
 import { Button, Empty, StatusPill } from '@/components/ui';
 import type { MobileBooking } from '@/data/mappers';
 import { useData } from '@/data/store';
-import { formatRupees, timeOf } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
+import { formatTimeOf } from '@/lib/datetime';
 import { useToday } from '@/lib/useToday';
 import type { BookingPrefill } from '@/screens/booking/BookingForm';
 import { normalizeToDayStr } from '@/utils/availabilityUtils';
@@ -52,7 +53,7 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Name, mobile or room"
-              className="min-h-touch flex-1 bg-transparent text-base outline-none"
+              className="min-h-touch w-full min-w-0 flex-1 bg-transparent text-base outline-none"
               aria-label="Search bookings"
             />
           </label>
@@ -92,7 +93,7 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
                     <div className="truncate text-base font-semibold">{b.guestName}</div>
                     <div className="truncate text-sm text-muted-foreground">
                       Room {b.roomNos.join(', ')} · {formatDayLabel(normalizeToDayStr(b.checkIn))}
-                      {timeOf(b.checkIn) ? ` ${timeOf(b.checkIn)}` : ''} · {b.days} night{b.days === 1 ? '' : 's'}
+                      {formatTimeOf(b.checkIn) ? `, ${formatTimeOf(b.checkIn)}` : ''} · {b.days} night{b.days === 1 ? '' : 's'}
                     </div>
                     <div className="text-sm text-muted-foreground">{b.mobile}</div>
                   </div>

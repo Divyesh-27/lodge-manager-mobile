@@ -4,7 +4,8 @@ import { ChipSelect, NumberField, TextField } from '@/components/fields';
 import { billLabel, type MobileBooking, type MobileHistoryRecord } from '@/data/mappers';
 import { useData } from '@/data/store';
 import { addAdvance, cancelBooking, convertToCheckIn, editGuestDetails } from '@/data/writes';
-import { formatRupees, timeOf } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
+import { formatDateTime } from '@/lib/datetime';
 import { useToday } from '@/lib/useToday';
 import { getCheckoutDayStr, normalizeToDayStr } from '@/utils/availabilityUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
@@ -100,8 +101,7 @@ export function BookingDetailsSheet({
             <div className="overflow-hidden rounded-xl border bg-card">
               <Row label="Rooms">{b.roomNos.join(', ') || '-'}</Row>
               <Row label="Check-in">
-                {formatDayLabel(inDay)}
-                {timeOf(b.checkIn) ? ` ${timeOf(b.checkIn)}` : ''}
+                {formatDateTime(b.checkIn)}
               </Row>
               <Row label="Nights">
                 {b.days} · until {formatDayLabel(outDay)}

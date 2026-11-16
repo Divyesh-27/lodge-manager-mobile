@@ -35,6 +35,26 @@ const listeners: Array<() => void> = [];
 let pullInFlight: Promise<void> | null = null;
 let sendInFlight: Promise<void> | null = null;
 let running = false;
+/** Confirmed once per session; a pull never runs for an account that is not allowed. */
+let access: 'unknown' | 'staff' | 'open' | 'denied' = 'unknown';
+
+async function ensureAccess(): Promise<boolean> {
+  if (access === 'staff' || access === 'open') return true;
+  const res = await cloud.claimSeat();
+  if (res.kind === 'error') return false; // offline: keep the cache, ask again later
+  access = res.kind;
+  useData.setState({ access });
+  return access !== 'denied';
+}
+
+/** Asks again (after the owner has added the account to the allowlist). */
+export async function retryAccess(): Promise<boolean> {
+  access = 'unknown';
+  useData.setState({ access: 'unknown' });
+  const ok = await ensureAccess();
+  if (ok) await syncNow();
+  return ok;
+}
 
 function publish() {
   useData.setState({ ...deriveData(rows, missing), missingTables: [...missing], holds: [...holds] });
@@ -96,6 +116,7 @@ export function pullAll(): Promise<void> {
 
 async function doPull() {
   if (!db || !cloud.cloudAvailable) return;
+  if (!(await ensureAccess())) return;
   const localDb = db;
   const now = Date.now();
   useData.setState({ pulling: true, pullError: null });
@@ -145,6 +166,7 @@ export function sendNow(): Promise<void> {
 
 async function doSend() {
   if (!db || !cloud.cloudAvailable) return;
+  if (!(await ensureAccess())) return;
   const localDb = db;
   const { pending } = await counts(localDb);
   if (pending === 0) return;
@@ -246,12 +268,13 @@ export async function startSync(): Promise<void> {
 
 export function stopSync(): void {
   running = false;
+  access = 'unknown';
   unsubscribeRealtime?.();
   unsubscribeRealtime = null;
   if (poll) clearInterval(poll);
   poll = null;
   listeners.splice(0).forEach((off) => off());
-  useData.setState({ realtime: 'off', pulling: false, sending: false });
+  useData.setState({ realtime: 'off', pulling: false, sending: false, access: 'unknown' });
 }
 
 /** Sign-out: wipe the cached cloud rows and the in-memory copy. The outbox is cleared by the caller. */

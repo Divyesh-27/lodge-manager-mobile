@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Ban, BedDouble, Pencil } from 'lucide-react';
+import { DateTimeField } from '@/components/DateTimeField';
+import { Stepper } from '@/components/fields';
 import { Button, Notice, Sheet } from '@/components/ui';
 import { RoomPicker } from '@/screens/booking/RoomPicker';
 import type { BookingRow } from '@/data/cloudRows';
@@ -107,20 +109,8 @@ function ChangeRoomSheet({ item, onClose }: { item: OutboxItem; onClose: () => v
 
   return (
     <Sheet open onClose={onClose} title={`Move ${booking.guestName}`}>
-      <label className="block">
-        <span className="mb-1 block text-sm font-semibold">Check-in</span>
-        <input type="datetime-local" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} className="min-h-[52px] w-full rounded-lg border bg-background px-4 text-base" />
-      </label>
-      <label className="block">
-        <span className="mb-1 block text-sm font-semibold">Nights</span>
-        <input
-          type="number"
-          min={1}
-          value={days}
-          onChange={(e) => setDays(Math.max(1, Number(e.target.value) || 1))}
-          className="min-h-[52px] w-full rounded-lg border bg-background px-4 text-base"
-        />
-      </label>
+      <DateTimeField label="Check-in" value={checkIn} onChange={setCheckIn} />
+      <Stepper label="Nights" value={days} onChange={setDays} />
       <RoomPicker
         checkIn={checkIn}
         days={days}

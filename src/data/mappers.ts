@@ -14,7 +14,6 @@ export interface MobileBookingExtras {
   idPhotoUploadedAt?: string;
   cancelledAt?: string;
   cancelReason?: string;
-  createdBy?: string;
 }
 
 export type MobileBooking = Booking & MobileBookingExtras;
@@ -77,7 +76,6 @@ export function bookingFromRow(row: BookingRow): MobileBooking {
     idPhotoUploadedAt: row.id_photo_uploaded_at ?? undefined,
     cancelledAt: row.cancelled_at ?? undefined,
     cancelReason: row.cancel_reason ?? undefined,
-    createdBy: row.created_by ?? undefined,
   };
   return b;
 }
@@ -178,7 +176,7 @@ export function invoiceSettingsFromRow(row: InvoiceSettingsRow | undefined): Inv
  */
 export function bookingToRow(
   b: MobileBooking | MobileHistoryRecord,
-  opts: { deviceId: string; snapshot?: BookingRateSnapshot | null; createdBy?: string },
+  opts: { deviceId: string; snapshot?: BookingRateSnapshot | null },
 ): BookingRow {
   const history = 'finalAmount' in b ? (b as MobileHistoryRecord) : null;
   const status: BookingStatus = history ? 'COMPLETED' : b.isReservation ? 'RESERVED' : 'CHECKED_IN';
@@ -234,7 +232,9 @@ export function bookingToRow(
     id_photo_uploaded_at: b.idPhotoUploadedAt ?? null,
     cancelled_at: b.cancelledAt ?? null,
     cancel_reason: b.cancelReason ?? null,
-    created_by: b.createdBy ?? opts.createdBy ?? null,
+    // One account on both apps, so there is no "who" to record. A desktop
+    // value already on the row is kept, because edits patch the cached row.
+    created_by: null,
     updated_at: b.updated_at ?? null,
     version: b.version ?? 1,
     device: opts.deviceId,

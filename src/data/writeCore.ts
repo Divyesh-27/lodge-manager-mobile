@@ -13,7 +13,6 @@ import type { CloudTable } from './cloudRows';
 export interface WriteContext {
   db: SqlDb;
   deviceId: string;
-  userId?: string;
 }
 
 /** Where writes land. Swapped in tests so they never open the device database. */

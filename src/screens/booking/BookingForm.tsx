@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, X, Zap } from 'lucide-react';
+import { DateTimeField } from '@/components/DateTimeField';
 import { ChipSelect, NumberField, Stepper, Switch, TextField } from '@/components/fields';
 import { Button, Notice } from '@/components/ui';
 import { useData } from '@/data/store';
@@ -157,7 +158,7 @@ export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPre
               checked={values.isReservation}
               onChange={(v) => set('isReservation', v)}
             />
-            <TextField label="Check-in" value={values.checkIn} onChange={(v) => set('checkIn', v)} type="datetime-local" error={errorOf('checkIn')} />
+            <DateTimeField label="Check-in" value={values.checkIn} onChange={(v) => set('checkIn', v)} error={errorOf('checkIn')} />
             <Stepper label="Nights" value={values.days} onChange={(v) => set('days', v)} />
             <div className="text-sm text-muted-foreground">
               {formatDayLabel(normalizeToDayStr(values.checkIn))} · {nights} night{nights === 1 ? '' : 's'}
