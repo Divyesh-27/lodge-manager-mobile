@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ChevronDown, X } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { SyncChip } from '@/components/SyncChip';
-import { Notice, Row, STATE_BG, Section } from '@/components/ui';
+import { Button, Empty, Notice, Row, STATE_BG, Section } from '@/components/ui';
 import { useData } from '@/data/store';
 import { formatRupees } from '@/lib/format';
 import { useToday } from '@/lib/useToday';
@@ -34,11 +35,19 @@ export function DashboardScreen({ sync }: { sync: SyncStatus }) {
     return c;
   }, [statusByRoom]);
 
+  // Tapping a count card shows only the rooms in that state; tap it again or "Show all" to clear.
+  const [filter, setFilter] = useState<RoomStatusType | null>(null);
+  const [ratesOpen, setRatesOpen] = useState(false);
+
   const byCategory = useMemo(() => {
     const groups = new Map<string, typeof rooms>();
-    for (const r of rooms) (groups.get(r.category) ?? groups.set(r.category, []).get(r.category)!).push(r);
+    for (const r of rooms) {
+      if (filter && statusByRoom.get(r.roomNo) !== filter) continue;
+      (groups.get(r.category) ?? groups.set(r.category, []).get(r.category)!).push(r);
+    }
     return [...groups.entries()];
-  }, [rooms]);
+  }, [rooms, filter, statusByRoom]);
+  const filterLabel = COUNTS.find((c) => c.key === filter)?.label;
 
   const rateState = { rooms, rateModes: rateModes ?? undefined, activeRateModeId, roomModeRates };
   const activeMode = rateModes ? getActiveRateMode(rateState) : null;
@@ -49,7 +58,7 @@ export function DashboardScreen({ sync }: { sync: SyncStatus }) {
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         <div className="flex items-baseline justify-between px-1">
           <div className="text-2xl font-bold">{formatDayLabel(today)}</div>
-          <div className="text-xs text-muted-foreground">{rooms.length} rooms</div>
+          <div className="text-sm text-muted-foreground">{rooms.length} rooms</div>
         </div>
 
         {cacheLoaded && rooms.length === 0 && (
@@ -59,24 +68,42 @@ export function DashboardScreen({ sync }: { sync: SyncStatus }) {
         )}
 
         <div className="grid grid-cols-2 gap-3">
-          {COUNTS.map((c) => (
-            <div key={c.key} className="flex min-h-[72px] items-center gap-3 rounded-xl border bg-card px-4">
-              <span className={`h-3.5 w-3.5 rounded-full ${STATE_BG[c.cls as keyof typeof STATE_BG]}`} aria-hidden />
-              <div>
-                <div className="text-2xl font-bold leading-none">{counts[c.key]}</div>
-                <div className="text-xs text-muted-foreground">{c.label}</div>
-              </div>
-            </div>
-          ))}
+          {COUNTS.map((c) => {
+            const on = filter === c.key;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setFilter(on ? null : c.key)}
+                className={`flex min-h-[72px] items-center gap-3 rounded-xl border px-4 text-left active:bg-secondary ${
+                  on ? 'border-accent bg-accent/10 ring-2 ring-accent' : 'bg-card'
+                }`}
+              >
+                <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${STATE_BG[c.cls as keyof typeof STATE_BG]}`} aria-hidden />
+                <span>
+                  <span className="block text-2xl font-bold leading-none">{counts[c.key]}</span>
+                  <span className="block text-sm text-muted-foreground">{c.label}</span>
+                </span>
+              </button>
+            );
+          })}
+          {filter && (
+            <Button variant="outline" onClick={() => setFilter(null)} className="min-h-[72px]">
+              <X size={18} aria-hidden /> Show all
+            </Button>
+          )}
         </div>
 
+        {filter && byCategory.length === 0 && rooms.length > 0 && <Empty>No {filterLabel?.toLowerCase()} rooms today.</Empty>}
+
         {byCategory.length > 0 && (
-          <Section title="Rooms by category">
+          <Section title={filter ? `${filterLabel} rooms` : 'Rooms by category'}>
             {byCategory.map(([cat, list]) => (
               <div key={cat} className="border-b px-4 py-3 last:border-b-0">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-sm font-semibold">{cat}</span>
-                  <span className="text-xs text-muted-foreground">{list.length}</span>
+                  <span className="text-sm text-muted-foreground">{list.length}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {list.map((r) => {
@@ -95,7 +122,21 @@ export function DashboardScreen({ sync }: { sync: SyncStatus }) {
           </Section>
         )}
 
-        <Section title="Rates">
+        <section className="overflow-hidden rounded-xl border bg-card">
+          <button
+            type="button"
+            aria-expanded={ratesOpen}
+            onClick={() => setRatesOpen((o) => !o)}
+            className="flex min-h-touch w-full items-center justify-between gap-2 px-4 text-left active:bg-secondary"
+          >
+            <span className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Rates</span>
+            <span className="flex items-center gap-1 text-sm text-muted-foreground">
+              {rateModes && activeMode ? activeMode.name : null}
+              <ChevronDown size={20} className={`transition-transform ${ratesOpen ? 'rotate-180' : ''}`} aria-hidden />
+            </span>
+          </button>
+          {ratesOpen && (
+          <div className="border-t">
           {!rateModes ? (
             <div className="p-4 text-sm text-muted-foreground">
               <div className="font-semibold text-foreground">Rates not synced yet</div>
@@ -109,7 +150,9 @@ export function DashboardScreen({ sync }: { sync: SyncStatus }) {
               {formatRupees(rateModes ? getActiveRoomRate(r, rateState) : r.rent)} / night
             </Row>
           ))}
-        </Section>
+          </div>
+          )}
+        </section>
       </div>
     </div>
   );

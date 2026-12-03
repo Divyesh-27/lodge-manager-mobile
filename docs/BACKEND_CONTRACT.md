@@ -134,15 +134,18 @@ When a row with `source = 'mobile'` arrives, validate it with the same
 `getAvailableRoomsForPeriod` rule, then adopt `room_rates` as that
 booking's `bookingRateSnapshots` entry (never recompute from the current
 mode). Keep `bill_prefix`/`bill_no` as they are; never renumber a phone
-bill. Desktop wins conflicts: if the desktop rejects a mobile row, it
+bill. A checkout on the phone (`status = 'COMPLETED'`) also sets its rooms
+to `cleaning` itself (section 6b), so the importer does not have to. Desktop wins conflicts: if the desktop rejects a mobile row, it
 re-pushes its own version (as `realtimeSync.ts:70` already does); the
 phone moves its write to "Needs attention".
 
 ### 2.6 Deletes
 
 Only a user's cancel is a DELETE. The 30-day retention delete of
-COMPLETED rows keeps running; the phone keeps its last 30 days locally and
-treats a row missing from a pull as "unknown", never "deleted".
+COMPLETED rows keeps running. The phone pulls every active booking plus
+the last 30 days of history and replaces its local copy with exactly that
+(rows with an unsent phone change excepted), so a booking deleted in the
+cloud also disappears from the phone, even if the realtime event was missed.
 
 ### 2.7 Realtime delete fix
 
@@ -477,9 +480,36 @@ rows (`syncEngine.ts`) stays as it is. A hold is advisory only: it stops two
 people starting the same booking, while the real protection is the overlap
 check both apps run against `bookings` before saving.
 
+## 6b. Room statuses (cleaning)
+
+The phone writes `room_statuses` with the same shapes the desktop's
+`syncActions.ts` uses (`id` = room number):
+
+- **Checkout on the phone**: upsert `{ id: <roomNo>, room_no, status:
+  'cleaning', updated_at, version (as pulled, or null), device, source:
+  'mobile' }` for each room, as `BillingModal.printFinalBill` does.
+- **Mark clean** (one room, or "Mark all clean"): `DELETE FROM room_statuses
+  WHERE id = <roomNo> AND status = 'cleaning'`, as `useStore.markCleaned`
+  does. The status filter means a maintenance flag set on the desktop is
+  never cleared by the phone.
+
+Two gaps on the desktop side, both needed for the round trip:
+
+1. **`ALTER TABLE public.room_statuses REPLICA IDENTITY FULL;`** The
+   desktop's realtime handler (`realtimeSync.ts`, room_statuses DELETE)
+   reads `old.room_no`. Without FULL, a DELETE event carries only the
+   primary key, `room_no` is undefined, and the desktop keeps showing the
+   room as cleaning after the phone marked it clean. (The phone uses
+   `old.id`, which works either way.)
+2. **Re-read `room_statuses` on start-up.** The desktop only learns of room
+   status changes through realtime. If it was closed while the phone marked
+   a room clean, it keeps its local `cleaning` until someone clears it
+   again. On start (and on reconnect) it should replace its `roomStatus`
+   with the cloud table, as the phone does.
+
 ## 7. Existing tables the phone reads as they are
 
-`rooms`, `room_statuses`, `room_categories`, `room_bed_types`,
+`rooms`, `room_statuses` (also written, section 6b), `room_categories`, `room_bed_types`,
 `invoice_settings` (single row `default-settings`), `room_holds`,
 `bookings` (with section 2). `app_users` and `app_roles` are not read.
 The legacy `staff` and `staff_logs` tables are ignored by the phone.

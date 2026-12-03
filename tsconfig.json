@@ -22,6 +22,7 @@
     "paths": {
       "@/types": ["src/shared/types.ts"],
       "@/utils/*": ["src/shared/*"],
+      "@/store/useStore": ["src/data/desktopStoreShim.ts"],
       "@/*": ["src/*"]
     }
   },

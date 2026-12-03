@@ -202,6 +202,23 @@ export async function upsertRow(table: CloudTable, row: { id: string }): Promise
   }
 }
 
+// ---------- room statuses ----------
+
+/**
+ * "Mark clean": the desktop's markCleaned deletes the room's row (id = room
+ * number). The delete only matches while the row still says cleaning, so it
+ * can never clear a maintenance flag the desktop set in the meantime, and
+ * sending it twice is harmless.
+ */
+export async function clearRoomStatus(roomNo: string): Promise<WriteOutcome> {
+  try {
+    const { error } = await client().from('room_statuses').delete().eq('id', roomNo).eq('status', 'cleaning');
+    return error ? classifyWrite(error) : { ok: true };
+  } catch (e) {
+    return { ok: false, retry: true, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 // ---------- room holds ----------
 
 export async function fetchHolds(): Promise<FetchResult<RoomHoldRow>> {
@@ -270,12 +287,16 @@ export function subscribe(tables: RealtimeTable[], onChange: (c: Change) => void
       onChange({ table, event, row, oldId: old?.id ?? null });
     });
   }
+  // A channel being replaced reports CLOSED after the new one is live; ignore it.
+  let closed = false;
   onState('connecting');
   channel.subscribe((status) => {
+    if (closed) return;
     if (status === 'SUBSCRIBED') onState('live');
     else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') onState('down');
   });
   return () => {
+    closed = true;
     void sb.removeChannel(channel);
   };
 }

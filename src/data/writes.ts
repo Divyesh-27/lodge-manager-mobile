@@ -1,8 +1,10 @@
 import type { AdvancePayment, BookingRateSnapshot, ExtraCharge } from '@/types';
+import type { checkoutColumns } from '@/billing/bill';
 import { buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { advanceReceiptId, nextBillNumber } from './billNumber';
 import type { BookingRow } from './cloudRows';
 import { bookingToRow, type MobileBooking } from './mappers';
+import { setRoomsCleaning } from './roomStatusWrites';
 import { useData } from './store';
 import { cachedRow, commitRow, toLocalInput, writeContext, type WriteContext } from './writeCore';
 
@@ -139,6 +141,28 @@ async function patch(id: string, fn: RowPatch, now: Date): Promise<void> {
   await commit(c, next, 'update');
 }
 
+/**
+ * Checkout (contract 2.4): the booking row becomes COMPLETED with the bill's
+ * check-in/out, nights, totals and GST fields, as the desktop's
+ * printFinalBill + pushHistoryToCloud do. Compute the columns with
+ * src/billing/bill.ts checkoutColumns(). Only a checked-in booking can be
+ * checked out. Its rooms are then set to cleaning, as the desktop's
+ * checkout does (src/data/roomStatusWrites.ts).
+ */
+export async function checkoutBooking(id: string, columns: ReturnType<typeof checkoutColumns>, now: Date = new Date()): Promise<void> {
+  let roomNos: string[] = [];
+  await patch(
+    id,
+    (row) => {
+      if (row.status !== 'CHECKED_IN') throw new Error(row.status === 'COMPLETED' ? 'This booking is already checked out.' : 'Only a checked-in booking can be checked out.');
+      roomNos = (row.room_nos ?? []).map(String);
+      return { ...row, ...columns };
+    },
+    now,
+  );
+  await setRoomsCleaning(roomNos, now);
+}
+
 /** Reservation -> check-in, as the desktop's convertReservationToCheckIn does. */
 export async function convertToCheckIn(id: string, now: Date = new Date()): Promise<void> {
   await patch(id, (row) => ({ ...row, status: 'CHECKED_IN', check_in: toLocalInput(now) }), now);
@@ -149,7 +173,8 @@ export async function addAdvance(
   id: string,
   payment: { amount: number; payMode: AdvancePayment['payMode']; note?: string },
   now: Date = new Date(),
-): Promise<void> {
+): Promise<AdvancePayment> {
+  let added: AdvancePayment | null = null;
   await patch(
     id,
     (row) => {
@@ -161,10 +186,13 @@ export async function addAdvance(
         payMode: payment.payMode,
         note: payment.note || undefined,
       };
+      added = entry;
       return { ...row, advance_payments: [...list, entry], advance_total: (Number(row.advance_total) || 0) + payment.amount };
     },
     now,
   );
+  if (!added) throw new Error('The advance was not added.');
+  return added;
 }
 
 /** Edits the guest's contact details and notes. */

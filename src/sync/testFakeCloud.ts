@@ -65,6 +65,15 @@ export class FakeCloud {
         this.table(table).set(row.id, { ...row });
         return { ok: true };
       },
+      clearRoomStatus: async (roomNo) => {
+        const fail = this.take();
+        if (fail) return fail;
+        const t = this.table('room_statuses');
+        const row = t.get(roomNo) as (RowWithId & { status?: string }) | undefined;
+        // Same filter as cloud.clearRoomStatus: only while it still says cleaning.
+        if (row?.status === 'cleaning') t.delete(roomNo);
+        return { ok: true };
+      },
       now,
     };
   }

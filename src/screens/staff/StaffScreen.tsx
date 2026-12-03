@@ -108,7 +108,7 @@ export function StaffScreen() {
                       {pendingIds.some((id) => attendance.some((a) => a.id === id && a.employeeId === e.id && a.date === date)) && (
                         <CloudUpload size={14} className="text-status-reserved" aria-label="waiting to sync" />
                       )}
-                      <Button variant="outline" className="min-h-[44px] px-3 text-sm" disabled={beforeJoining || !staffSynced} onClick={() => setMarking(e)}>
+                      <Button variant="outline" className="px-3 text-sm" disabled={beforeJoining || !staffSynced} onClick={() => setMarking(e)}>
                         Mark
                       </Button>
                     </span>

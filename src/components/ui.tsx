@@ -24,7 +24,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex min-h-touch items-center justify-center gap-2 rounded-lg px-4 text-base font-semibold transition-opacity disabled:opacity-40 ${VARIANT[variant]} ${className}`}
+      className={`inline-flex min-h-touch min-w-touch items-center justify-center gap-2 rounded-lg px-4 text-base font-semibold transition-opacity disabled:opacity-40 ${VARIANT[variant]} ${className}`}
       {...rest}
     >
       {children}

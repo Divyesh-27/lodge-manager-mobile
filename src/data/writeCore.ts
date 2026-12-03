@@ -1,5 +1,5 @@
 import { getLocalDb } from '@/db';
-import { enqueue, type OutboxOp } from '@/db/outbox';
+import { enqueue, FORBIDDEN_KEY, type OutboxOp } from '@/db/outbox';
 import type { SqlDb } from '@/db/types';
 import { upsertRows } from './cache';
 import type { CloudTable } from './cloudRows';
@@ -47,11 +47,32 @@ export interface CommitInput {
 }
 
 /**
+ * Strip keys the outbox privacy guard would reject. The cached cloud row may
+ * carry desktop-only fields (digital_signature_url, etc.) that must never
+ * reach the cloud from the phone. Stripping here — instead of throwing in
+ * enqueue — means every write path is safe, including patch() which spreads
+ * the full cached row.
+ */
+function stripForbidden<T extends Record<string, unknown>>(row: T): T {
+  let dirty = false;
+  for (const key of Object.keys(row)) {
+    if (FORBIDDEN_KEY.test(key)) { dirty = true; break; }
+  }
+  if (!dirty) return row;
+  const clean = {} as Record<string, unknown>;
+  for (const [k, v] of Object.entries(row)) {
+    if (!FORBIDDEN_KEY.test(k)) clean[k] = v;
+  }
+  return clean as T;
+}
+
+/**
  * Saves locally and queues in one transaction, so an app kill can never leave
  * a stored row without its outbox entry (or the other way round).
  */
 export async function commitRow(c: WriteContext, input: CommitInput): Promise<void> {
   const { table, entity, row, op, extra } = input;
+  const safeRow = stripForbidden(row as Record<string, unknown>) as typeof row;
   await c.db.transaction(async () => {
     if (op === 'delete') {
       await c.db.run('DELETE FROM cloud_cache WHERE tbl = ? AND id = ?', [table, row.id]);
@@ -63,7 +84,7 @@ export async function commitRow(c: WriteContext, input: CommitInput): Promise<vo
       entityId: row.id,
       op,
       // The row is the payload: an upsert of it is idempotent by id.
-      payload: { table, row, baseVersion: row.version ?? 1, ...extra },
+      payload: { table, row: safeRow, baseVersion: row.version ?? 1, ...extra },
     });
   });
   publish(table);

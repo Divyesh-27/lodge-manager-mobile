@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Network } from '@capacitor/network';
 import { getLocalDb } from '@/db';
 import { counts, onOutboxChange, type OutboxCounts } from '@/db/outbox';
+import { useData } from '@/data/store';
 import { syncChip, type SyncChip } from './chip';
 
 export interface SyncStatus {
@@ -51,5 +52,6 @@ export function useSyncStatus(): SyncStatus {
     };
   }, []);
 
-  return { chip: syncChip({ online, ...c }), counts: c, online, dbError, lastSyncAt: null };
+  const error = useData((s) => !!(s.pullError || s.sendError));
+  return { chip: syncChip({ online, ...c, error }), counts: c, online, dbError, lastSyncAt: null };
 }

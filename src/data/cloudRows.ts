@@ -328,22 +328,11 @@ export const CLOUD_TABLES: CloudTable[] = [
   'revenue_daily',
 ];
 
-/**
- * Tables where a pull returns the complete set, so a row missing from the
- * pull really is gone. `bookings` is NOT one: the cloud keeps only 30 days,
- * so a missing booking means "unknown" and is never removed on a pull.
+/*
+ * Every table is replaced in full on each pull (src/data/cache.ts replaceTable).
+ * For bookings the pull is "every active booking plus 30 days of history",
+ * the same window the phone keeps.
  */
-export const SNAPSHOT_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>([
-  'rooms',
-  'room_statuses',
-  'room_categories',
-  'room_bed_types',
-  'invoice_settings',
-  'rate_modes',
-  'room_mode_rates',
-  ...STAFF_TABLES,
-  'revenue_daily',
-]);
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
 export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', ...STAFF_TABLES, 'revenue_daily']);

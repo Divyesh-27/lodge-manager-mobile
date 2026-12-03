@@ -4,7 +4,7 @@ import { createSqlJsDb } from '@/db/sqljs';
 import { migrate } from '@/db/schema';
 import type { SqlDb } from '@/db/types';
 import type { BookingRow } from './cloudRows';
-import { clearCache, loadTable, longMissingBookingIds, mergeBookings, pruneHistory, removeRow, replaceTable, upsertRows } from './cache';
+import { clearCache, loadTable, pruneHistory, removeRow, replaceTable, upsertRows } from './cache';
 import { desktopRow } from './testFixtures';
 
 let SQL: SqlJsStatic;
@@ -32,39 +32,38 @@ describe('snapshot tables', () => {
   });
 });
 
-describe('bookings merge', () => {
-  it('never removes a booking that is missing from a pull, but remembers since when', async () => {
-    await mergeBookings(db, [desktopRow({ id: 'a' }), desktopRow({ id: 'b' })], T0);
-    await mergeBookings(db, [desktopRow({ id: 'a' })], T0 + 10);
-    expect((await loadTable<BookingRow>(db, 'bookings')).map((r) => r.id).sort()).toEqual(['a', 'b']);
-    expect(await longMissingBookingIds(db, T0 + 11)).toEqual(['b']);
-    expect(await longMissingBookingIds(db, T0 + 10)).toEqual([]);
+describe('full replace on every pull', () => {
+  it('a booking the cloud no longer has is removed (cancelled on the desktop while the phone was offline)', async () => {
+    await replaceTable(db, 'bookings', [desktopRow({ id: 'a' }), desktopRow({ id: 'b' })], T0);
+    await replaceTable(db, 'bookings', [desktopRow({ id: 'a' })], T0 + 10);
+    expect((await loadTable<BookingRow>(db, 'bookings')).map((r) => r.id)).toEqual(['a']);
   });
-  it('a row that comes back clears its missing mark', async () => {
-    await mergeBookings(db, [desktopRow({ id: 'a' })], T0);
-    await mergeBookings(db, [], T0 + 10);
-    await mergeBookings(db, [desktopRow({ id: 'a' })], T0 + 20);
-    expect(await longMissingBookingIds(db, T0 + 100)).toEqual([]);
+  it('a cleaning status cleared on the desktop does not linger', async () => {
+    await replaceTable(db, 'room_statuses', [{ id: '101', room_no: '101', status: 'cleaning' } as never], T0);
+    await replaceTable(db, 'room_statuses', [], T0 + 10);
+    expect(await loadTable(db, 'room_statuses')).toEqual([]);
   });
-  it('keeps the local version of a row with an unsent change, and never marks it missing', async () => {
+  it('keeps the local version of a row with an unsent change', async () => {
     // A booking made offline is not in the cloud yet.
     await upsertRows(db, 'bookings', [desktopRow({ id: 'mine', guest_name: 'Local Edit', source: 'mobile' })], T0);
-    await mergeBookings(db, [desktopRow({ id: 'mine', guest_name: 'Cloud Version' })], T0 + 10, new Set(['mine']));
-    const [row] = await loadTable<BookingRow>(db, 'bookings');
-    expect(row.guest_name).toBe('Local Edit');
-    expect(await longMissingBookingIds(db, T0 + 1000)).toEqual([]);
+    await replaceTable(db, 'bookings', [desktopRow({ id: 'other' })], T0 + 10, new Set(['mine']));
+    expect((await loadTable<BookingRow>(db, 'bookings')).map((r) => [r.id, r.guest_name])).toEqual([
+      ['mine', 'Local Edit'],
+      ['other', 'Asha Patil'],
+    ]);
+    // ...and does not take the cloud's copy of it either.
+    await replaceTable(db, 'bookings', [desktopRow({ id: 'mine', guest_name: 'Cloud Version' })], T0 + 20, new Set(['mine']));
+    expect((await loadTable<BookingRow>(db, 'bookings'))[0].guest_name).toBe('Local Edit');
   });
-
-  it('a cancelled booking is not resurrected by the refresh that follows it', async () => {
-    await mergeBookings(db, [desktopRow({ id: 'gone' })], T0);
+  it('a cancel (or mark clean) is not undone by the refresh that follows it', async () => {
+    await replaceTable(db, 'bookings', [desktopRow({ id: 'gone' })], T0);
     await removeRow(db, 'bookings', 'gone'); // the user cancelled it
     // The cloud still returns it until the delete is sent.
-    await mergeBookings(db, [desktopRow({ id: 'gone' })], T0 + 10, new Set(['gone']));
+    await replaceTable(db, 'bookings', [desktopRow({ id: 'gone' })], T0 + 10, new Set(['gone']));
     expect(await loadTable(db, 'bookings')).toEqual([]);
   });
-
   it('an explicit DELETE event removes the row', async () => {
-    await mergeBookings(db, [desktopRow({ id: 'a' })], T0);
+    await replaceTable(db, 'bookings', [desktopRow({ id: 'a' })], T0);
     await removeRow(db, 'bookings', 'a');
     expect(await loadTable(db, 'bookings')).toEqual([]);
   });
@@ -72,8 +71,9 @@ describe('bookings merge', () => {
 
 describe('retention', () => {
   it('prunes only checked-out stays older than the cutoff', async () => {
-    await mergeBookings(
+    await replaceTable(
       db,
+      'bookings',
       [
         desktopRow({ id: 'old', status: 'COMPLETED', checkout_date: '2026-09-01T11:00:00+00:00' }),
         desktopRow({ id: 'recent', status: 'COMPLETED', checkout_date: '2026-11-10T11:00:00+00:00' }),
@@ -87,7 +87,7 @@ describe('retention', () => {
   });
   it('clearCache empties everything', async () => {
     await replaceTable(db, 'rooms', [{ id: '101' }], T0);
-    await mergeBookings(db, [desktopRow()], T0);
+    await replaceTable(db, 'bookings', [desktopRow()], T0);
     await clearCache(db);
     expect(await loadTable(db, 'rooms')).toEqual([]);
     expect(await loadTable(db, 'bookings')).toEqual([]);

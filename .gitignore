@@ -17,3 +17,6 @@ keystore.properties
 .DS_Store
 Thumbs.db
 .idea/
+
+.env
+.env.local

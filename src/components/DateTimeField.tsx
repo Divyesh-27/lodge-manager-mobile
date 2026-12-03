@@ -61,7 +61,7 @@ function CalendarGrid({ value, min, max, onPick }: { value: string; min?: string
               onClick={() => onPick(d)}
               aria-label={formatDayLabel(d)}
               aria-pressed={on}
-              className={`flex min-h-[44px] items-center justify-center rounded-lg text-sm font-semibold disabled:opacity-25 ${
+              className={`flex min-h-touch items-center justify-center rounded-lg text-sm font-semibold disabled:opacity-25 ${
                 on ? 'bg-accent text-accent-foreground' : d === today ? 'border border-accent text-accent' : 'active:bg-secondary'
               }`}
             >

@@ -10,6 +10,8 @@ export interface SyncMeta {
   pulling: boolean;
   sending: boolean;
   pullError: string | null;
+  /** Why queued changes did not go out on the last send (null when they did, or nothing was queued). */
+  sendError: string | null;
   realtime: 'off' | 'connecting' | 'live' | 'down';
   /** Backend tables that do not exist yet (docs/BACKEND_CONTRACT.md). */
   missingTables: CloudTable[];
@@ -34,6 +36,7 @@ export const useData = create<DataState>()(() => ({
   pulling: false,
   sending: false,
   pullError: null,
+  sendError: null,
   realtime: 'off',
   missingTables: [],
   deviceId: '',
@@ -49,6 +52,7 @@ export function resetData() {
     cacheLoaded: true,
     lastSyncAt: null,
     pullError: null,
+    sendError: null,
     missingTables: [],
     holds: [],
     pendingIds: [],

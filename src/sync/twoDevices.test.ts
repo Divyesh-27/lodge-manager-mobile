@@ -5,7 +5,7 @@ import { migrate } from '@/db/schema';
 import { counts, listByStatus } from '@/db/outbox';
 import type { SqlDb } from '@/db/types';
 import type { BookingRow } from '@/data/cloudRows';
-import { loadTable, mergeBookings } from '@/data/cache';
+import { loadTable, replaceTable } from '@/data/cache';
 import { useData } from '@/data/store';
 import { createBooking, setWriteContext, type NewBookingInput } from '@/data/writes';
 import type { Room } from '@/types';
@@ -204,7 +204,7 @@ describe('outbox behaviour while sending', () => {
     const saved = await createBooking(booking());
     await sendOutbox(a.db, a.id, cloud.deps());
     // The cloud already has it; a resend (app killed before the ack) is a no-op.
-    await mergeBookings(a.db, [...cloud.bookings.values()], Date.now());
+    await replaceTable(a.db, 'bookings', [...cloud.bookings.values()], Date.now());
     await sendOutbox(a.db, a.id, cloud.deps());
     expect(cloud.bookings.size).toBe(1);
     expect(cloud.bookings.has(saved.id)).toBe(true);
@@ -253,10 +253,100 @@ describe('the local write itself', () => {
     expect(queued).toMatchObject({ entity: 'booking', entityId: saved.id, op: 'insert' });
   });
 
+  it('checkout turns a checked-in booking into COMPLETED with the bill columns, and sets its rooms to cleaning', async () => {
+    await use(a);
+    const saved = await createBooking(booking({ isReservation: false, checkIn: '2026-11-14T09:00', days: 2 }));
+    const { checkoutBooking } = await import('@/data/writes');
+    const cols = {
+      status: 'COMPLETED' as const,
+      check_in: '2026-11-14T03:30:00.000Z',
+      check_out: '2026-11-16T04:30:00.000Z',
+      days: 2,
+      final_amount: 3360,
+      total_paid: 3360,
+      enable_gst_invoice: true,
+      show_discount_on_invoice: true,
+      discount_reason: 'Normal Discount',
+      gst_rate: 5,
+      cgst_amount: 80,
+      sgst_amount: 80,
+      total_gst: 160,
+      grand_total_with_gst: 3360,
+    };
+    await checkoutBooking(saved.id, cols);
+
+    const [row] = await loadTable<BookingRow>(a.db, 'bookings');
+    expect(row).toMatchObject({ ...cols, id: saved.id, bill_prefix: 'M', source: 'mobile', device: 'device-a', version: 1 });
+    const queued = await listByStatus(a.db, 'pending');
+    // The booking update first, then the room status, as the desktop's checkout does.
+    expect(queued.map((q) => [q.entity, q.op])).toEqual([
+      ['booking', 'insert'],
+      ['booking', 'update'],
+      ['room_statuses', 'insert'],
+    ]);
+    expect(await loadTable(a.db, 'room_statuses')).toEqual([
+      expect.objectContaining({ id: '101', room_no: '101', status: 'cleaning', source: 'mobile', device: 'device-a', version: null }),
+    ]);
+
+    // Twice, or a reservation, is refused.
+    await expect(checkoutBooking(saved.id, cols)).rejects.toThrow(/already checked out/);
+    const reservation = await createBooking(booking({ roomNos: ['102'] }));
+    await expect(checkoutBooking(reservation.id, cols)).rejects.toThrow(/Only a checked-in booking/);
+  });
+
   it('a cancel needs a reason', async () => {
     await use(a);
     const saved = await createBooking(booking());
     const { cancelBooking } = await import('@/data/writes');
     await expect(cancelBooking(saved.id, '   ')).rejects.toThrow(/reason/i);
+  });
+});
+
+describe('room statuses: checkout sets cleaning, mark clean clears it', () => {
+  it('the desktop sees cleaning after a phone checkout, and the row is cleared when the phone marks it clean', async () => {
+    await use(a);
+    const saved = await createBooking(booking({ isReservation: false, checkIn: '2026-11-14T09:00', days: 1 }));
+    const { checkoutBooking } = await import('@/data/writes');
+    await checkoutBooking(saved.id, { status: 'COMPLETED', days: 1 } as never);
+    await sendOutbox(a.db, a.id, cloud.deps());
+    expect(cloud.rows('room_statuses')).toEqual([expect.objectContaining({ id: '101', status: 'cleaning' })]);
+
+    const { markRoomsClean } = await import('@/data/roomStatusWrites');
+    expect(await markRoomsClean(['101'])).toEqual(['101']);
+    // Gone locally at once (offline-first), then from the cloud on send.
+    expect(await loadTable(a.db, 'room_statuses')).toEqual([]);
+    expect(await sendOutbox(a.db, a.id, cloud.deps())).toMatchObject({ sent: 1, conflicts: 0, failed: 0 });
+    expect(cloud.rows('room_statuses')).toEqual([]);
+  });
+
+  it('mark clean leaves rooms that are not being cleaned alone', async () => {
+    await use(a);
+    await replaceTable(a.db, 'room_statuses', [{ id: '102', room_no: '102', status: 'maintenance' } as never], Date.now());
+    const { markRoomsClean } = await import('@/data/roomStatusWrites');
+    expect(await markRoomsClean(['101', '102'])).toEqual([]);
+    expect((await counts(a.db)).pending).toBe(0);
+  });
+
+  it('never clears a maintenance flag the desktop set after the phone marked the room clean', async () => {
+    await use(a);
+    cloud.table('room_statuses').set('101', { id: '101', room_no: '101', status: 'cleaning' } as never);
+    await replaceTable(a.db, 'room_statuses', cloud.rows('room_statuses'), Date.now());
+    const { markRoomsClean } = await import('@/data/roomStatusWrites');
+    await markRoomsClean(['101']);
+    // Meanwhile the desktop puts the room under maintenance.
+    cloud.table('room_statuses').set('101', { id: '101', room_no: '101', status: 'maintenance' } as never);
+    await sendOutbox(a.db, a.id, cloud.deps());
+    expect(cloud.rows('room_statuses')).toEqual([expect.objectContaining({ status: 'maintenance' })]);
+  });
+
+  it('a pull before the clean is sent does not bring the cleaning flag back', async () => {
+    await use(a);
+    cloud.table('room_statuses').set('101', { id: '101', room_no: '101', status: 'cleaning' } as never);
+    await replaceTable(a.db, 'room_statuses', cloud.rows('room_statuses'), Date.now());
+    const { markRoomsClean } = await import('@/data/roomStatusWrites');
+    await markRoomsClean(['101']);
+    const { unresolvedEntityIds } = await import('@/db/outbox');
+    await replaceTable(a.db, 'room_statuses', cloud.rows('room_statuses'), Date.now(), await unresolvedEntityIds(a.db, 'room_statuses'));
+    expect(await loadTable(a.db, 'room_statuses')).toEqual([]);
   });
 });

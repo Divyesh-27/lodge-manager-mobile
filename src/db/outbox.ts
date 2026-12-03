@@ -66,7 +66,7 @@ const notify = () => listeners.forEach((fn) => fn());
  * the storage PATH of an uploaded ID photo (`identity_proof_url`) are allowed
  * (PRD: ID PHOTO PIPELINE).
  */
-const FORBIDDEN_KEY = /^(identityproof|identity_proof|digitalsignature(url)?|digital_signature(_url)?|photo.*|.*aadhaar.*|.*aadhar.*|signature.*|idimage.*|id_image.*|.*base64.*)$/i;
+export const FORBIDDEN_KEY = /^(identityproof|identity_proof|digitalsignature(url)?|digital_signature(_url)?|photo.*|.*aadhaar.*|.*aadhar.*|signature.*|idimage.*|id_image.*|.*base64.*)$/i;
 
 export function findForbiddenKey(value: unknown, path = ''): string | null {
   if (Array.isArray(value)) {
@@ -114,12 +114,21 @@ const systemClock: Clock = { now: () => Date.now(), uuid: () => crypto.randomUUI
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Outbox entity for room_statuses rows. */
+export const ROOM_STATUS_ENTITY = 'room_statuses';
+/**
+ * room_statuses is the one table whose id the desktop sets to the room number
+ * ("101"), so the phone has to write that id, not a UUID.
+ */
+const ROOM_NO_RE = /^[A-Za-z0-9][A-Za-z0-9 _./-]{0,31}$/;
+const validEntityId = (entity: string, id: string) => UUID_RE.test(id) || (entity === ROOM_STATUS_ENTITY && ROOM_NO_RE.test(id));
+
 /**
  * Queues a write. The same `id` enqueued twice is stored once (idempotent).
  * Call inside the same `db.transaction` as the local write it mirrors.
  */
 export async function enqueue<P>(db: SqlDb, input: EnqueueInput<P>, clock: Clock = systemClock): Promise<OutboxItem<P>> {
-  if (!UUID_RE.test(input.entityId)) {
+  if (!validEntityId(input.entity, input.entityId)) {
     throw new Error(`Outbox entityId must be a UUID, got "${input.entityId}"`);
   }
   const bad = findForbiddenKey(input.payload);
@@ -162,6 +171,12 @@ export async function unresolvedEntityIds(db: SqlDb, entity: string): Promise<Se
     [entity],
   );
   return new Set(rows.map((r) => r.entity_id));
+}
+
+/** When the earliest pending retry is due (epoch ms), or null when nothing is pending. */
+export async function nextDueAt(db: SqlDb): Promise<number | null> {
+  const [row] = await db.query<{ t: number | null }>(`SELECT MIN(next_attempt_at) AS t FROM outbox WHERE status = 'pending'`);
+  return row && row.t !== null && row.t !== undefined ? Number(row.t) : null;
 }
 
 export async function listByStatus(db: SqlDb, status: OutboxStatus): Promise<OutboxItem[]> {

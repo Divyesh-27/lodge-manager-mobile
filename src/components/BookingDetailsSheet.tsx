@@ -1,18 +1,24 @@
 import { useState } from 'react';
-import { Ban, CloudUpload, LogIn, Pencil, Phone, Plus } from 'lucide-react';
+import { Ban, CloudUpload, FileText, LogIn, LogOut, Pencil, Plus, Printer } from 'lucide-react';
 import { ChipSelect, NumberField, TextField } from '@/components/fields';
 import { billLabel, type MobileBooking, type MobileHistoryRecord } from '@/data/mappers';
 import { useData } from '@/data/store';
-import { addAdvance, cancelBooking, convertToCheckIn, editGuestDetails } from '@/data/writes';
+import { addAdvance, cancelBooking, convertToCheckIn, editGuestDetails, toLocalInput } from '@/data/writes';
 import { formatRupees } from '@/lib/format';
 import { formatDateTime } from '@/lib/datetime';
 import { useToday } from '@/lib/useToday';
 import { getCheckoutDayStr, normalizeToDayStr } from '@/utils/availabilityUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 import { PAY_MODES } from '@/screens/booking/validate';
+import type { ReceiptBooking } from '@/print/advanceReceipt';
+import { computeBill, defaultBillOptions } from '@/billing/bill';
+import { makeBillDoc, type BillDoc } from '@/print/billPdf';
+import { CheckoutScreen } from '@/screens/checkout/CheckoutScreen';
+import { BillSheet } from './BillSheet';
+import { ReceiptSheet } from './ReceiptSheet';
 import { Button, Notice, Row, Sheet, StatusPill } from './ui';
 
-type Action = 'advance' | 'cancel' | 'edit' | null;
+type Action = 'advance' | 'cancel' | 'edit' | 'receipt' | 'checkout' | 'bill' | null;
 
 export function BookingDetailsSheet({
   booking,
@@ -25,6 +31,11 @@ export function BookingDetailsSheet({
 }) {
   const today = useToday();
   const pendingIds = useData((s) => s.pendingIds);
+  const rooms = useData((s) => s.rooms);
+  const bookingRateSnapshots = useData((s) => s.bookingRateSnapshots);
+  const invoiceSettings = useData((s) => s.invoiceSettings);
+  // A bill to share/print: just checked out (closing ends everything) or reprinted from History (closing goes back).
+  const [bill, setBill] = useState<{ doc: BillDoc; back: boolean } | null>(null);
   const [action, setAction] = useState<Action>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +44,8 @@ export function BookingDetailsSheet({
   const [amount, setAmount] = useState(0);
   const [payMode, setPayMode] = useState<(typeof PAY_MODES)[number]>('Cash');
   const [note, setNote] = useState('');
+  // Receipt: which one, and whether closing it goes back to the details or closes everything.
+  const [receipt, setReceipt] = useState<{ booking: ReceiptBooking; receiptId: string; back: boolean } | null>(null);
   // Cancel form
   const [reason, setReason] = useState('');
   // Edit form
@@ -45,9 +58,24 @@ export function BookingDetailsSheet({
   const inDay = b ? normalizeToDayStr(b.checkIn) : '';
   const outDay = b ? getCheckoutDayStr(b.checkIn, b.days || 1) : '';
   const advance = b ? (b.advancePayments?.length ? b.advancePayments.reduce((s, p) => s + (Number(p.amount) || 0), 0) : b.advance) : 0;
-  const tel = (b?.mobile ?? '').replace(/[^\d+]/g, '');
   const pending = !!b && pendingIds.includes(b.id);
   const canConvert = !!b && !fromHistory && b.isReservation && inDay <= today;
+  const lastAdvance = b?.advancePayments?.length ? b.advancePayments[b.advancePayments.length - 1] : null;
+
+  const openLatestReceipt = () => {
+    if (!b || !lastAdvance) return;
+    setReceipt({ booking: b, receiptId: lastAdvance.receiptId, back: true });
+    setAction('receipt');
+  };
+
+  /** History: the bill again, from the totals stored at checkout (the desktop's reprint mode). */
+  const reprintBill = () => {
+    if (!b) return;
+    const opts = defaultBillOptions(b, invoiceSettings, toLocalInput(new Date()));
+    const totals = computeBill(b, opts, { rooms, bookingRateSnapshots, invoiceSettings });
+    setBill({ doc: makeBillDoc(b, billLabel(b), opts, totals, invoiceSettings?.gst_number), back: true });
+    setAction('bill');
+  };
 
   const closeAll = () => {
     setAction(null);
@@ -85,9 +113,13 @@ export function BookingDetailsSheet({
         {b && (
           <>
             <div className="flex items-center justify-between">
-              <StatusPill state={fromHistory ? 'occupied' : state} />
+              {fromHistory ? (
+                <span className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-muted-foreground">Checked out</span>
+              ) : (
+                <StatusPill state={state} />
+              )}
               <span className="text-sm text-muted-foreground">
-                {fromHistory ? 'Checked out' : b.isReservation ? 'Reservation' : 'Checked in'}
+                {fromHistory ? 'Read only' : b.isReservation ? 'Reservation' : 'Checked in'}
                 {billLabel(b) ? ` · Bill ${billLabel(b)}` : ''}
               </span>
             </div>
@@ -98,14 +130,69 @@ export function BookingDetailsSheet({
               </div>
             )}
 
+            {/* Status actions first, so Check In / Check Out are visible without scrolling. */}
+            {!fromHistory && (
+              <div className="space-y-2">
+                {b.isReservation ? (
+                  <>
+                    <Button
+                      className="min-h-[56px] w-full text-base"
+                      disabled={busy || !canConvert}
+                      onClick={() => {
+                        if (!window.confirm(`Check in ${b.guestName} now?`)) return;
+                        void run(() => convertToCheckIn(b.id), closeAll);
+                      }}
+                    >
+                      <LogIn size={20} aria-hidden /> Check In
+                    </Button>
+                    {!canConvert && <p className="px-1 text-sm text-muted-foreground">Check-in opens on {formatDayLabel(inDay)}.</p>}
+                  </>
+                ) : (
+                  <Button className="min-h-[56px] w-full text-base" disabled={busy} onClick={() => setAction('checkout')}>
+                    <LogOut size={20} aria-hidden /> Check Out
+                  </Button>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="secondary" onClick={() => setAction('advance')}>
+                    <Plus size={18} aria-hidden /> Add Advance
+                  </Button>
+                  <Button variant="secondary" disabled={!lastAdvance} onClick={openLatestReceipt}>
+                    <Printer size={18} aria-hidden /> Print Receipt
+                  </Button>
+                </div>
+                {!lastAdvance && <p className="px-1 text-sm text-muted-foreground">No advance yet, so there is no receipt to print.</p>}
+                <div className="grid grid-cols-2 gap-2 border-t pt-3">
+                  <Button variant="outline" className="text-sm" onClick={openEdit}>
+                    <Pencil size={16} aria-hidden /> Edit details
+                  </Button>
+                  <Button variant="outline" className="text-sm text-destructive" onClick={() => setAction('cancel')}>
+                    <Ban size={16} aria-hidden /> Cancel {b.isReservation ? 'reservation' : 'booking'}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {fromHistory && (
+              <Button variant="secondary" className="w-full" onClick={reprintBill}>
+                <FileText size={18} aria-hidden /> Share or print bill
+              </Button>
+            )}
+
             <div className="overflow-hidden rounded-xl border bg-card">
               <Row label="Rooms">{b.roomNos.join(', ') || '-'}</Row>
               <Row label="Check-in">
                 {formatDateTime(b.checkIn)}
               </Row>
-              <Row label="Nights">
-                {b.days} · until {formatDayLabel(outDay)}
-              </Row>
+              {fromHistory && 'checkoutDate' in b && b.checkoutDate ? (
+                <>
+                  <Row label="Check-out">{formatDateTime(b.checkoutDate)}</Row>
+                  <Row label="Nights">{b.days}</Row>
+                </>
+              ) : (
+                <Row label="Nights">
+                  {b.days} · until {formatDayLabel(outDay)}
+                </Row>
+              )}
               <Row label="Persons">
                 {b.persons}
                 {b.otherPersons ? ` (${b.otherPersons})` : ''}
@@ -124,51 +211,46 @@ export function BookingDetailsSheet({
                 {b.payMode ? ` (${b.payMode})` : ''}
               </Row>
               {b.discount > 0 && <Row label="Discount">{formatRupees(b.discount)}{b.discountReason ? ` (${b.discountReason})` : ''}</Row>}
-              {fromHistory && 'finalAmount' in b && <Row label="Final bill">{formatRupees(b.finalAmount)}</Row>}
+              {fromHistory && 'finalAmount' in b && (
+                <Row label="Total bill">
+                  <span className="font-semibold">{formatRupees(b.finalAmount)}</span>
+                </Row>
+              )}
               {b.idPending && <Row label="ID photo">Pending on the desktop</Row>}
             </div>
 
-            {tel && (
-              <a
-                href={`tel:${tel}`}
-                className="flex min-h-[56px] items-center justify-center gap-2 rounded-lg bg-accent text-base font-semibold text-accent-foreground active:opacity-90"
-              >
-                <Phone size={20} aria-hidden /> Call {b.mobile}
-              </a>
-            )}
-
-            {!fromHistory && (
-              <div className="grid grid-cols-2 gap-2">
-                {canConvert && (
-                  <Button
-                    className="col-span-2"
+            {(b.advancePayments?.length ?? 0) > 0 && (
+              <div className="overflow-hidden rounded-xl border bg-card">
+                <div className="px-4 pt-3 text-sm font-semibold text-muted-foreground">Advance receipts</div>
+                {b.advancePayments.map((p) => (
+                  <button
+                    key={p.receiptId}
+                    type="button"
                     onClick={() => {
-                      if (!window.confirm(`Convert the reservation for ${b.guestName} to a check-in now?`)) return;
-                      void run(() => convertToCheckIn(b.id), closeAll);
+                      setReceipt({ booking: b, receiptId: p.receiptId, back: true });
+                      setAction('receipt');
                     }}
-                    disabled={busy}
+                    className="flex min-h-touch w-full items-center gap-3 border-t px-4 py-2 text-left first-of-type:border-t-0 active:bg-secondary"
                   >
-                    <LogIn size={18} aria-hidden /> Check in now
-                  </Button>
-                )}
-                <Button variant="secondary" onClick={() => setAction('advance')}>
-                  <Plus size={18} aria-hidden /> Add advance
-                </Button>
-                <Button variant="secondary" onClick={openEdit}>
-                  <Pencil size={18} aria-hidden /> Edit details
-                </Button>
-                <Button variant="outline" className="col-span-2 text-destructive" onClick={() => setAction('cancel')}>
-                  <Ban size={18} aria-hidden /> Cancel {b.isReservation ? 'reservation' : 'booking'}
-                </Button>
+                    <FileText size={20} className="shrink-0 text-accent" aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-medium">
+                        {formatRupees(p.amount)} · {p.payMode}
+                      </span>
+                      <span className="block truncate text-sm text-muted-foreground">{formatDateTime(p.date)}</span>
+                    </span>
+                    <span className="text-sm font-semibold text-accent">Receipt</span>
+                  </button>
+                ))}
               </div>
             )}
+
 
             {error && (
               <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
                 {error}
               </div>
             )}
-            <Notice>Checkout, the bill and the PDF arrive in Phase 4.</Notice>
           </>
         )}
       </Sheet>
@@ -181,7 +263,17 @@ export function BookingDetailsSheet({
         <Button
           className="min-h-[56px] w-full"
           disabled={busy || amount <= 0}
-          onClick={() => b && void run(() => addAdvance(b.id, { amount, payMode, note }), closeAll)}
+          onClick={() =>
+            b &&
+            void run(async () => {
+              const added = await addAdvance(b.id, { amount, payMode, note });
+              setAmount(0);
+              setNote('');
+              // Offer its receipt straight away; never print by itself.
+              setReceipt({ booking: { ...b, advancePayments: [...(b.advancePayments ?? []), added] }, receiptId: added.receiptId, back: false });
+              setAction('receipt');
+            })
+          }
         >
           {busy ? 'Saving…' : `Add ${formatRupees(amount)}`}
         </Button>
@@ -216,6 +308,38 @@ export function BookingDetailsSheet({
           {busy ? 'Cancelling…' : 'Cancel this booking'}
         </Button>
       </Sheet>
+
+      {b && action === 'checkout' && !fromHistory && (
+        <CheckoutScreen
+          booking={b as MobileBooking}
+          onClose={() => setAction(null)}
+          onDone={(_message, doc) => {
+            setBill({ doc, back: false });
+            setAction('bill');
+          }}
+        />
+      )}
+      <BillSheet
+        bill={action === 'bill' ? (bill?.doc ?? null) : null}
+        title={bill?.back ? 'Bill' : 'Checked out · Bill'}
+        onClose={() => {
+          const back = bill?.back;
+          setBill(null);
+          if (back) setAction(null);
+          else closeAll();
+        }}
+      />
+
+      <ReceiptSheet
+        booking={action === 'receipt' ? (receipt?.booking ?? null) : null}
+        receiptId={action === 'receipt' ? (receipt?.receiptId ?? null) : null}
+        onClose={() => {
+          const back = receipt?.back;
+          setReceipt(null);
+          if (back) setAction(null);
+          else closeAll();
+        }}
+      />
     </>
   );
 }

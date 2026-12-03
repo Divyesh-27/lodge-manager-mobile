@@ -6,6 +6,7 @@ const STYLE: Record<Chip['kind'], { cls: string; Icon: typeof CloudCheck }> = {
   pending: { cls: 'bg-status-reserved/15 text-status-reserved', Icon: CloudUpload },
   offline: { cls: 'bg-muted/30 text-muted-foreground', Icon: CloudOff },
   attention: { cls: 'bg-status-maintenance/15 text-status-maintenance', Icon: TriangleAlert },
+  error: { cls: 'bg-destructive/15 text-destructive', Icon: TriangleAlert },
 };
 
 export function SyncChip({ chip }: { chip: Chip }) {

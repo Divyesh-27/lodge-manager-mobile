@@ -75,11 +75,11 @@ export function EmployeeSheet({ employee, today, onClose }: { employee: Employee
           title="Attendance"
           action={
             <span className="flex items-center">
-              <button type="button" aria-label="Previous month" onClick={() => setMonth((m) => addMonths(m, -1))} className="flex h-11 w-11 items-center justify-center">
+              <button type="button" aria-label="Previous month" onClick={() => setMonth((m) => addMonths(m, -1))} className="flex h-12 w-12 items-center justify-center rounded-full active:bg-secondary">
                 <ChevronLeft size={20} />
               </button>
               <span className="min-w-[96px] text-center text-xs font-semibold">{monthTitle(month)}</span>
-              <button type="button" aria-label="Next month" onClick={() => setMonth((m) => addMonths(m, 1))} className="flex h-11 w-11 items-center justify-center">
+              <button type="button" aria-label="Next month" onClick={() => setMonth((m) => addMonths(m, 1))} className="flex h-12 w-12 items-center justify-center rounded-full active:bg-secondary">
                 <ChevronRight size={20} />
               </button>
             </span>
@@ -97,7 +97,7 @@ export function EmployeeSheet({ employee, today, onClose }: { employee: Employee
                   disabled={outside}
                   onClick={() => setMarkDay(d)}
                   aria-label={`${formatDayLabel(d)}${mark ? `, ${mark}` : ', not marked'}`}
-                  className={`flex min-h-[46px] flex-col items-center justify-center rounded-md text-xs font-semibold disabled:opacity-30 ${
+                  className={`flex min-h-touch flex-col items-center justify-center rounded-md text-xs font-semibold disabled:opacity-30 ${
                     norm ? MARK_STYLE[norm] : 'bg-secondary text-secondary-foreground'
                   }`}
                 >

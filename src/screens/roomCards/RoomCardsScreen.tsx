@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
 import { Button, Empty, Notice } from '@/components/ui';
+import { markRoomsClean } from '@/data/roomStatusWrites';
 import { useData } from '@/data/store';
 import type { MobileBooking, MobileHistoryRecord } from '@/data/mappers';
 import { useBackHandler } from '@/lib/backStack';
@@ -14,11 +15,12 @@ import type { Room } from '@/types';
 import { addDays, formatDayLabel, roomStatusForDay, type RoomDayStatus } from '@/utils/roomDayStatus';
 import { RoomCard } from './RoomCard';
 import { canSelect, selectionCheckIn, selectionLabel, swipeDecision, toggleSelection } from './rules';
-import { FreeRoomSheet, MonthPickerSheet, type FreeChoice } from './sheets';
+import { CleaningRoomSheet, FreeRoomSheet, MonthPickerSheet, type FreeChoice } from './sheets';
 
 type SheetState =
   | { kind: 'free'; room: Room; status: RoomDayStatus; heldByOther: boolean }
   | { kind: 'details'; booking: MobileBooking | MobileHistoryRecord; fromHistory: boolean }
+  | { kind: 'cleaning'; room: Room; booking: MobileBooking | null }
   | { kind: 'month' }
   | null;
 
@@ -37,6 +39,8 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
   const [sheet, setSheet] = useState<SheetState>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [cleaningBusy, setCleaningBusy] = useState(false);
+  const [cleaningError, setCleaningError] = useState<string | null>(null);
 
   // Selection clears when the day changes.
   useEffect(() => {
@@ -59,11 +63,42 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
   const held = useMemo(() => (date >= today ? roomsHeldByOthers(holds, deviceId) : new Set<string>()), [holds, deviceId, date, today]);
   const isPast = date < today;
 
+  // Rooms flagged for cleaning right now (room_statuses, as on the desktop Dashboard).
+  const cleaningRooms = useMemo(
+    () => rooms.map((r) => r.roomNo).filter((n) => String(roomStatus[n] ?? '').toLowerCase() === 'cleaning'),
+    [rooms, roomStatus],
+  );
+
+  const markClean = async (roomNos: string[]) => {
+    setCleaningBusy(true);
+    setCleaningError(null);
+    try {
+      await markRoomsClean(roomNos);
+      setSheet(null);
+    } catch (e) {
+      setCleaningError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCleaningBusy(false);
+    }
+  };
+
+  const markAllClean = () => {
+    const list = cleaningRooms.join(', ');
+    if (!window.confirm(`Mark ${cleaningRooms.length === 1 ? `room ${list}` : `all ${cleaningRooms.length} rooms (${list})`} as cleaned and available?`)) return;
+    void markClean(cleaningRooms).then(() => undefined);
+  };
+
   const open = (room: Room) => {
     const st = statuses.get(room.roomNo)!;
     const heldByOther = held.has(room.roomNo);
     if (selecting) {
       if (canSelect(date, today, st, heldByOther)) setSelected((s) => toggleSelection(s, room.roomNo));
+      return;
+    }
+    // Today's cleaning flag: offer Mark Clean first.
+    if (date === today && cleaningRooms.includes(room.roomNo)) {
+      setCleaningError(null);
+      setSheet({ kind: 'cleaning', room, booking: st.booking && !st.fromHistory ? (st.booking as MobileBooking) : null });
       return;
     }
     if (st.booking) setSheet({ kind: 'details', booking: st.booking as MobileBooking, fromHistory: !!st.fromHistory });
@@ -138,6 +173,25 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
         style={{ touchAction: 'pan-y' }}
       >
         {isPast && <Notice>Past date: cards are read-only.</Notice>}
+        {date === today && !selecting && cleaningRooms.length > 0 && (
+          <div className="mb-3 flex items-center gap-3 rounded-xl border border-status-cleaning/40 bg-status-cleaning/10 px-3 py-2">
+            <Sparkles size={20} className="shrink-0 text-status-cleaning" aria-hidden />
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-semibold">
+                {cleaningRooms.length} room{cleaningRooms.length === 1 ? '' : 's'} being cleaned
+              </div>
+              <div className="truncate text-muted-foreground">{cleaningRooms.join(', ')}</div>
+            </div>
+            <Button variant="secondary" className="shrink-0 text-sm" disabled={cleaningBusy} onClick={markAllClean}>
+              {cleaningBusy ? 'Marking…' : cleaningRooms.length === 1 ? 'Mark clean' : 'Mark all clean'}
+            </Button>
+          </div>
+        )}
+        {cleaningError && !sheet && (
+          <div role="alert" className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+            {cleaningError}
+          </div>
+        )}
         {selecting && <Notice>Tap free rooms to select them. Reserved, occupied, cleaning and maintenance rooms can't be selected.</Notice>}
         {!cacheLoaded ? (
           <Empty>Loading…</Empty>
@@ -199,6 +253,15 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
         dateStr={date}
         today={today}
         onChoose={choose}
+        onClose={() => setSheet(null)}
+      />
+      <CleaningRoomSheet
+        room={sheet?.kind === 'cleaning' ? sheet.room : null}
+        hasBooking={sheet?.kind === 'cleaning' && !!sheet.booking}
+        busy={cleaningBusy}
+        error={cleaningError}
+        onMarkClean={() => sheet?.kind === 'cleaning' && void markClean([sheet.room.roomNo])}
+        onViewBooking={() => sheet?.kind === 'cleaning' && sheet.booking && setSheet({ kind: 'details', booking: sheet.booking, fromHistory: false })}
         onClose={() => setSheet(null)}
       />
       <BookingDetailsSheet

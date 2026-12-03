@@ -29,43 +29,39 @@ export async function upsertRows(db: SqlDb, tbl: CloudTable, rows: { id: string;
   }
 }
 
-/** Snapshot tables: the pull is the whole truth, so rows not in it are removed. */
-export async function replaceTable(db: SqlDb, tbl: CloudTable, rows: { id: string; updated_at?: string | null }[], now: number): Promise<void> {
-  await db.transaction(async () => {
-    await db.run('DELETE FROM cloud_cache WHERE tbl = ?', [tbl]);
-    await upsertRows(db, tbl, rows, now);
-  });
-}
-
 /**
- * Bookings: upsert what came back and remember when a locally known row was
- * first missing from a pull. Nothing is removed: a missing row means
- * "unknown". Phase 2 surfaces long-missing active bookings in Needs attention.
+ * A pull is the whole truth: the local copy of `tbl` becomes exactly what the
+ * cloud returned, so nothing the cloud no longer has (a booking cancelled on
+ * the desktop while the phone was offline, a room status cleared, a removed
+ * room) can linger on the phone.
  *
- * `keepLocal` are ids with an unresolved local change (see
- * outbox.unresolvedEntityIds). They are neither overwritten by the cloud
- * version nor marked missing, so a cancel is not resurrected and an unsent
- * edit does not disappear from the screen before it is sent.
+ * The one exception is `keepLocal`: ids with an unresolved local change
+ * (outbox.unresolvedEntityIds). Their local state, present or deleted, stays
+ * until the change is sent or discarded, so an unsent edit does not flicker
+ * back and a cancel or "mark clean" is not undone by the refresh before it.
+ *
+ * Bookings use this too: the cloud query returns every active booking plus
+ * 30 days of history, the same window the phone keeps.
  */
-export async function mergeBookings(db: SqlDb, rows: BookingRow[], now: number, keepLocal: ReadonlySet<string> = new Set()): Promise<void> {
+export async function replaceTable(
+  db: SqlDb,
+  tbl: CloudTable,
+  rows: { id: string; updated_at?: string | null }[],
+  now: number,
+  keepLocal: ReadonlySet<string> = new Set(),
+): Promise<void> {
   await db.transaction(async () => {
+    if (keepLocal.size === 0) {
+      await db.run('DELETE FROM cloud_cache WHERE tbl = ?', [tbl]);
+    } else {
+      const keep = [...keepLocal];
+      await db.run(`DELETE FROM cloud_cache WHERE tbl = ? AND id NOT IN (${keep.map(() => '?').join(',')})`, [tbl, ...keep]);
+    }
     await upsertRows(
       db,
-      'bookings',
+      tbl,
       rows.filter((r) => !keepLocal.has(r.id)),
       now,
-    );
-    // Everything the cloud returned counts as present, including the rows we
-    // skipped, plus the rows holding a local change the cloud has not seen yet.
-    const present = [...new Set([...rows.map((r) => r.id), ...keepLocal])];
-    if (present.length === 0) {
-      await db.run(`UPDATE cloud_cache SET missing_since = COALESCE(missing_since, ?) WHERE tbl = 'bookings'`, [now]);
-      return;
-    }
-    const marks = present.map(() => '?').join(',');
-    await db.run(
-      `UPDATE cloud_cache SET missing_since = COALESCE(missing_since, ?) WHERE tbl = 'bookings' AND id NOT IN (${marks})`,
-      [now, ...present],
     );
   });
 }
@@ -80,15 +76,6 @@ export async function pruneHistory(db: SqlDb, cutoffIso: string): Promise<number
   const stale = rows.filter((r) => r.status === 'COMPLETED' && r.checkout_date && r.checkout_date < cutoffIso).map((r) => r.id);
   for (const id of stale) await removeRow(db, 'bookings', id);
   return stale.length;
-}
-
-/** Ids of bookings that have been missing from pulls since before `before` (epoch ms). */
-export async function longMissingBookingIds(db: SqlDb, before: number): Promise<string[]> {
-  const rows = await db.query<{ id: string }>(
-    `SELECT id FROM cloud_cache WHERE tbl = 'bookings' AND missing_since IS NOT NULL AND missing_since < ?`,
-    [before],
-  );
-  return rows.map((r) => r.id);
 }
 
 export async function clearCache(db: SqlDb): Promise<void> {

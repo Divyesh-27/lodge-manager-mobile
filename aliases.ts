@@ -10,5 +10,7 @@ const src = (p: string) => fileURLToPath(new URL(`./src/${p}`, import.meta.url))
 export const aliases = [
   { find: /^@\/types$/, replacement: src('shared/types.ts') },
   { find: /^@\/utils\/(.*)$/, replacement: src('shared/$1') },
+  // gstUtils.ts (desktop) reads its store; the phone answers with a shim.
+  { find: /^@\/store\/useStore$/, replacement: src('data/desktopStoreShim.ts') },
   { find: /^@\/(.*)$/, replacement: src('$1') },
 ];

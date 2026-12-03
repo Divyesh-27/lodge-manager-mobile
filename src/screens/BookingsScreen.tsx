@@ -64,7 +64,7 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
                 type="button"
                 onClick={() => setFilter(f.id)}
                 aria-pressed={filter === f.id}
-                className={`min-h-[44px] flex-1 rounded-full px-3 text-sm font-semibold ${
+                className={`min-h-touch flex-1 rounded-full px-3 text-sm font-semibold ${
                   filter === f.id ? 'bg-accent text-accent-foreground' : 'bg-secondary text-secondary-foreground'
                 }`}
               >

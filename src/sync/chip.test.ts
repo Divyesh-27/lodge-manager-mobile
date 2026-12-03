@@ -12,6 +12,13 @@ describe('syncChip', () => {
   it('Offline beats pending', () => {
     expect(syncChip({ online: false, pending: 3, needsAttention: 0 }).label).toBe('Offline');
   });
+  it('Sync error when online and the last pull or send failed', () => {
+    expect(syncChip({ online: true, pending: 0, needsAttention: 0, error: true })).toEqual({ kind: 'error', label: 'Sync error' });
+    expect(syncChip({ online: true, pending: 2, needsAttention: 0, error: true }).label).toBe('Sync error · 2 waiting');
+  });
+  it('Offline beats a sync error', () => {
+    expect(syncChip({ online: false, pending: 0, needsAttention: 0, error: true }).label).toBe('Offline');
+  });
   it('Needs attention beats everything', () => {
     expect(syncChip({ online: false, pending: 3, needsAttention: 2 }).label).toBe('Needs attention 2');
   });

@@ -13,6 +13,7 @@ describe('src/shared is an unchanged copy of reference/logic', () => {
     expect(files.sort()).toEqual([
       'availabilityUtils.ts',
       'dateUtils.ts',
+      'gstUtils.ts',
       'rateModeUtils.ts',
       'roomDayStatus.ts',
       'salaryCycleUtils.ts',

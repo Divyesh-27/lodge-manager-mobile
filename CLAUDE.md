@@ -44,7 +44,11 @@ Android companion app (Capacitor) to the desktop Lodge Manager. Full spec:
   `@/types` and `@/utils/*` imports resolve to `src/shared` through aliases
   in `tsconfig.json` and `aliases.ts` (used by Vite and Vitest). Do not edit
   these files; `src/shared/reference.test.ts` fails if they drift from
-  `reference/logic`.
+  `reference/logic`. `gstUtils.ts` also imports the desktop's
+  `@/store/useStore`; that alias points at `src/data/desktopStoreShim.ts`
+  (invoice settings only).
+- `src/billing/` — checkout maths, line for line the desktop's BillingModal.
+- `src/print/` — A4 PDFs (advance receipt, final bill) and share/print.
 - `src/db/` — local SQLite (outbox, meta). `src/sync/` — sync status.
 - `src/lib/supabase.ts` — Supabase client (URL + publishable key from `.env`).
 

@@ -1,7 +1,7 @@
 import type { SqlDb } from '@/db/types';
-import { listDue, markFailed, markNeedsAttention, markSending, markSent, unresolvedEntityIds, type OutboxItem } from '@/db/outbox';
+import { listDue, markFailed, markNeedsAttention, markSending, markSent, ROOM_STATUS_ENTITY, unresolvedEntityIds, type OutboxItem } from '@/db/outbox';
 import type { BookingRow, CloudTable } from '@/data/cloudRows';
-import { mergeBookings } from '@/data/cache';
+import { replaceTable } from '@/data/cache';
 import { BOOKING_ENTITY } from '@/data/writes';
 import { checkBooking, type Conflict, type QueuedBooking } from './conflicts';
 import type { WriteOutcome } from './cloud';
@@ -31,6 +31,8 @@ export interface SenderDeps {
   /** Generic single-table helpers, used by the staff entities. */
   fetchRowsByIds(table: CloudTable, ids: string[]): Promise<{ ok: true; rows: RowWithId[] } | { ok: false; missing: boolean; error?: string }>;
   upsertRow(table: CloudTable, row: RowWithId): Promise<WriteOutcome>;
+  /** "Mark clean": deletes the room's room_statuses row while it still says cleaning. */
+  clearRoomStatus(roomNo: string): Promise<WriteOutcome>;
   now(): number;
 }
 
@@ -90,7 +92,7 @@ export async function sendOutbox(db: SqlDb, deviceId: string, deps: SenderDeps):
     } else {
       // The cache keeps the local version of anything still queued; the
       // conflict check below uses the freshly fetched rows, not the cache.
-      await mergeBookings(db, fetched.rows, deps.now(), await unresolvedEntityIds(db, BOOKING_ENTITY));
+      await replaceTable(db, 'bookings', fetched.rows, deps.now(), await unresolvedEntityIds(db, BOOKING_ENTITY));
       const fresh = new Map(fetched.rows.map((r) => [r.id, r]));
 
       // 2 and 3. Items in queue order; each accepted row counts for the next.
@@ -127,7 +129,7 @@ export async function sendOutbox(db: SqlDb, deviceId: string, deps: SenderDeps):
     }
   }
 
-  // Staff rows, one table at a time. The desktop still wins: a row it touched
+  // Staff rows and room statuses, one table at a time. The desktop still wins: a row it touched
   // after the change was queued is never overwritten.
   for (const item of otherItems) {
     const queued = rowPayloadOf(item);
@@ -137,6 +139,18 @@ export async function sendOutbox(db: SqlDb, deviceId: string, deps: SenderDeps):
       continue;
     }
     await markSending(db, item.id);
+
+    // Mark clean: a conditional delete, so there is nothing to compare first.
+    if (item.entity === ROOM_STATUS_ENTITY && item.op === 'delete') {
+      const outcome = await deps.clearRoomStatus(item.entityId);
+      if (outcome.ok) {
+        await markSent(db, item.id);
+        report.sent++;
+      } else {
+        await recordOutcome(db, item, outcome, report);
+      }
+      continue;
+    }
 
     const fetched = await deps.fetchRowsByIds(queued.table, [queued.row.id]);
     if (!fetched.ok) {

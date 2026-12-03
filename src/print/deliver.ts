@@ -1,0 +1,125 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import interRegularUrl from './assets/Inter-Regular.ttf?url';
+import interBoldUrl from './assets/Inter-Bold.ttf?url';
+import logoUrl from './assets/mauli-logo.png?url';
+import { receiptFileName, type AdvanceReceipt } from './advanceReceipt';
+import { billFileName, renderBillPdf, type BillDoc } from './billPdf';
+import { arrayBufferToBase64, type PdfAssets } from './pdfKit';
+import { renderAdvanceReceiptPdf } from './receiptPdf';
+
+/**
+ * Getting a receipt PDF off the phone (PRD, PRINTING AND SHARING):
+ * - Share (primary): Android's share sheet with the PDF attached. WhatsApp
+ *   is listed there whenever it is installed, as is Gmail, Drive, etc. The
+ *   app never opens WhatsApp by package name or a wa.me link, so there is
+ *   no "WhatsApp not found" path.
+ * - Print (secondary): Android's print dialog (PdfPrint, a small native
+ *   plugin in MainActivity), for a Wi-Fi printer or "Save as PDF".
+ * Nothing is printed or sent without the user tapping a button.
+ */
+
+interface PdfPrintPlugin {
+  print(options: { path: string; jobName: string }): Promise<void>;
+}
+const PdfPrint = registerPlugin<PdfPrintPlugin>('PdfPrint');
+
+let assetsPromise: Promise<PdfAssets> | null = null;
+
+async function fetchBase64(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not load ${url} (${res.status}).`);
+  return arrayBufferToBase64(await res.arrayBuffer());
+}
+
+function loadAssets(): Promise<PdfAssets> {
+  assetsPromise ??= Promise.all([fetchBase64(interRegularUrl), fetchBase64(interBoldUrl), fetchBase64(logoUrl).catch(() => null)])
+    .then(([interRegular, interBold, logo]) => ({ interRegular, interBold, logoPng: logo ? `data:image/png;base64,${logo}` : null }))
+    .catch((e) => {
+      assetsPromise = null; // let the next tap retry
+      throw e;
+    });
+  return assetsPromise;
+}
+
+/** One PDF the phone can hand over: its file name, a title for the share sheet, and how to draw it. */
+export interface PdfJob {
+  fileName: string;
+  title: string;
+  render: (assets: PdfAssets) => Promise<ArrayBuffer>;
+}
+
+export const receiptJob = (r: AdvanceReceipt): PdfJob => ({
+  fileName: receiptFileName(r.receiptId),
+  title: `Advance receipt ${r.receiptId}`,
+  render: (a) => renderAdvanceReceiptPdf(r, a),
+});
+
+export const billJob = (bill: BillDoc): PdfJob => ({
+  fileName: billFileName(bill.billNo),
+  title: `Bill ${bill.billNo}`,
+  render: (a) => renderBillPdf(bill, a),
+});
+
+async function makePdf(job: PdfJob) {
+  return { fileName: job.fileName, buf: await job.render(await loadAssets()) };
+}
+
+/** Writes the PDF to the app's cache (cleared by Android when space runs low) and returns its file:// uri. */
+async function writeToCache(fileName: string, buf: ArrayBuffer): Promise<string> {
+  const { uri } = await Filesystem.writeFile({
+    path: `receipts/${fileName}`,
+    data: arrayBufferToBase64(buf),
+    directory: Directory.Cache,
+    recursive: true,
+  });
+  return uri;
+}
+
+const isCancel = (e: unknown) => /cancel/i.test(e instanceof Error ? e.message : String(e));
+
+export async function sharePdf(job: PdfJob): Promise<void> {
+  const { fileName, buf } = await makePdf(job);
+  if (Capacitor.isNativePlatform()) {
+    const uri = await writeToCache(fileName, buf);
+    try {
+      await Share.share({ title: job.title, files: [uri], dialogTitle: `Share ${job.title.toLowerCase()}` });
+    } catch (e) {
+      if (!isCancel(e)) throw e; // closing the share sheet is not an error
+    }
+    return;
+  }
+  // Browser (npm run dev): Web Share with the file where supported, else a download.
+  const file = new File([buf], fileName, { type: 'application/pdf' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: fileName });
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) throw e;
+    }
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export async function printPdf(job: PdfJob): Promise<void> {
+  const { fileName, buf } = await makePdf(job);
+  if (Capacitor.isNativePlatform()) {
+    const uri = await writeToCache(fileName, buf);
+    await PdfPrint.print({ path: uri, jobName: fileName.replace(/\.pdf$/, '') });
+    return;
+  }
+  // Browser: open the PDF; its viewer has a print button.
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export const shareReceipt = (r: AdvanceReceipt) => sharePdf(receiptJob(r));
+export const printReceipt = (r: AdvanceReceipt) => printPdf(receiptJob(r));

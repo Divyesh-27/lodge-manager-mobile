@@ -1,5 +1,12 @@
 apply plugin: 'com.android.application'
 
+// One version for the web app and the APK: package.json's "version".
+// versionCode = major * 10000 + minor * 100 + patch (src/update/release.ts versionCode()),
+// so every release is "newer" to Android and the self-update can install over it.
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version as String
+def appVersionParts = appVersion.tokenize('-')[0].tokenize('.').collect { it as int } + [0, 0, 0]
+def appVersionCode = appVersionParts[0] * 10000 + appVersionParts[1] * 100 + appVersionParts[2]
+
 android {
     namespace = "com.hotelmauli.lodgemanager"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +14,8 @@ android {
         applicationId "com.hotelmauli.lodgemanager"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.0.1"
+        versionCode appVersionCode
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

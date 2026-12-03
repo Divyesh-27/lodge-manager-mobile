@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { BedDouble, CalendarDays, CircleCheck, ClipboardList, Ellipsis, LayoutDashboard, Users } from 'lucide-react';
+import { BedDouble, CalendarDays, CircleCheck, ClipboardList, LayoutDashboard, Menu } from 'lucide-react';
 import { useAuth } from '@/auth/useAuth';
 import { resetData, useData } from '@/data/store';
 import { handleBack } from '@/lib/backStack';
@@ -8,24 +8,32 @@ import { BookingForm, type BookingPrefill } from '@/screens/booking/BookingForm'
 import { BookingsScreen } from '@/screens/BookingsScreen';
 import { CalendarScreen } from '@/screens/CalendarScreen';
 import { DashboardScreen } from '@/screens/DashboardScreen';
-import { MoreScreen } from '@/screens/MoreScreen';
 import { StaffScreen } from '@/screens/staff/StaffScreen';
 import { RoomCardsScreen } from '@/screens/roomCards/RoomCardsScreen';
 import { SignInScreen } from '@/screens/SignInScreen';
 import { AccessDeniedScreen } from '@/screens/AccessDeniedScreen';
+import { RevenueScreen } from '@/screens/revenue/RevenueScreen';
+import { HistoryScreen } from '@/screens/HistoryScreen';
+import { AdminScreen } from '@/screens/AdminScreen';
+import { Sidebar, type SidebarPage } from '@/components/Sidebar';
+import { ReceiptSheet } from '@/components/ReceiptSheet';
+import { UpdateBanner } from '@/update/UpdateBanner';
+import { SyncErrorBanner } from '@/components/SyncErrorBanner';
+import { checkForUpdate } from '@/update/updater';
+import type { MobileBooking } from '@/data/mappers';
+import { CloudCheckSheet } from '@/screens/CloudCheckSheet';
+import { NeedsAttentionSheet } from '@/screens/NeedsAttentionSheet';
 import { startSync, stopSync } from '@/sync/engine';
 import { useSyncStatus } from '@/sync/useSyncStatus';
 import { useTheme } from '@/theme/theme';
 
-type TabId = 'dashboard' | 'rooms' | 'calendar' | 'bookings' | 'staff' | 'more';
+type TabId = 'dashboard' | 'rooms' | 'calendar' | 'bookings';
 
 const TABS: { id: TabId; label: string; Icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
   { id: 'rooms', label: 'Rooms', Icon: BedDouble },
   { id: 'calendar', label: 'Calendar', Icon: CalendarDays },
   { id: 'bookings', label: 'Bookings', Icon: ClipboardList },
-  { id: 'staff', label: 'Staff', Icon: Users },
-  { id: 'more', label: 'More', Icon: Ellipsis },
 ];
 
 export default function App() {
@@ -33,12 +41,23 @@ export default function App() {
   const [tab, setTab] = useState<TabId>('dashboard');
   const [newBooking, setNewBooking] = useState<BookingPrefill | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  // A just-saved booking whose advance receipt is being offered (never printed by itself).
+  const [receiptFor, setReceiptFor] = useState<MobileBooking | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [overlay, setOverlay] = useState<SidebarPage | null>(null);
   const sync = useSyncStatus();
   const access = useData((s) => s.access);
   const { pref, choose } = useTheme();
 
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
+
+  // One quiet update check per app start (no background checks; see src/update).
+  useEffect(() => {
+    void checkForUpdate({ silent: true });
+  }, []);
 
   // Sync runs only while signed in.
   useEffect(() => {
@@ -53,15 +72,17 @@ export default function App() {
     return undefined;
   }, [auth.status]);
 
-  // Android back: open sheet/mode/form first, then other tab -> Dashboard, then leave.
+  // Android back: overlay -> sidebar -> other tab -> Dashboard -> leave.
   useEffect(() => {
     const handle = CapApp.addListener('backButton', () => {
       if (handleBack()) return;
+      if (overlayRef.current) { setOverlay(null); return; }
+      if (sidebarOpen) { setSidebarOpen(false); return; }
       if (tabRef.current === 'dashboard') void CapApp.minimizeApp();
       else setTab('dashboard');
     });
     return () => void handle.then((h) => h.remove());
-  }, []);
+  }, [sidebarOpen]);
 
   useEffect(() => {
     if (!saved) return;
@@ -80,11 +101,12 @@ export default function App() {
       <main className="min-h-0 flex-1">
         {tab === 'dashboard' && <DashboardScreen sync={sync} />}
         {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} />}
-        {tab === 'calendar' && <CalendarScreen />}
+        {tab === 'calendar' && <CalendarScreen onNewBooking={setNewBooking} />}
         {tab === 'bookings' && <BookingsScreen onNewBooking={setNewBooking} />}
-        {tab === 'staff' && <StaffScreen />}
-        {tab === 'more' && <MoreScreen sync={sync} theme={pref} onTheme={choose} email={auth.email} />}
       </main>
+
+      <SyncErrorBanner online={sync.online} />
+      <UpdateBanner />
 
       {saved && (
         <div role="status" className="border-t border-status-available/40 bg-status-available/10 px-4 py-3 text-sm font-medium">
@@ -96,15 +118,14 @@ export default function App() {
       )}
 
       <nav className="pb-safe border-t bg-card" aria-label="Main">
-        <ul className="grid grid-cols-6">
+        <ul className="grid grid-cols-5">
           {TABS.map(({ id, label, Icon }) => {
-            const active = tab === id;
-            const badge = id === 'more' && sync.chip.kind !== 'synced';
+            const active = tab === id && !overlay;
             return (
               <li key={id}>
                 <button
                   type="button"
-                  onClick={() => setTab(id)}
+                  onClick={() => { setTab(id); setOverlay(null); }}
                   aria-current={active ? 'page' : undefined}
                   className={`relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
                     active ? 'text-accent' : 'text-muted-foreground'
@@ -112,24 +133,72 @@ export default function App() {
                 >
                   <Icon size={22} strokeWidth={active ? 2.4 : 2} aria-hidden />
                   {label}
-                  {badge && <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-status-maintenance" aria-label="sync needs a look" />}
                 </button>
               </li>
             );
           })}
+          {/* Menu button */}
+          <li>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
+            >
+              <Menu size={22} strokeWidth={2} aria-hidden />
+              Menu
+              {sync.chip.kind !== 'synced' && (
+                <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-status-maintenance" aria-label="sync needs a look" />
+              )}
+            </button>
+          </li>
         </ul>
       </nav>
+
+      {/* Sidebar drawer */}
+      <Sidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onNavigate={setOverlay}
+        sync={sync}
+        theme={pref}
+        onTheme={choose}
+        email={auth.email}
+      />
+
+      {/* Full-screen overlays from sidebar navigation */}
+      {overlay === 'staff' && (
+        <div className="fixed inset-0 z-40 flex flex-col bg-background">
+          <div className="flex min-h-[56px] items-center gap-3 border-b px-4">
+            <button type="button" onClick={() => setOverlay(null)} className="flex h-12 w-12 items-center justify-center rounded-full text-lg font-semibold active:bg-secondary">
+              ←
+            </button>
+            <h1 className="flex-1 text-lg font-bold">Staff</h1>
+          </div>
+          <div className="min-h-0 flex-1"><StaffScreen /></div>
+        </div>
+      )}
+      {overlay === 'revenue' && <RevenueScreen onClose={() => setOverlay(null)} />}
+      {overlay === 'history' && <HistoryScreen onClose={() => setOverlay(null)} />}
+      {overlay === 'admin' && <AdminScreen onClose={() => setOverlay(null)} />}
+      <CloudCheckSheet open={overlay === 'cloud-check'} onClose={() => setOverlay(null)} />
+      <NeedsAttentionSheet open={overlay === 'needs-attention'} onClose={() => setOverlay(null)} />
 
       {newBooking && (
         <BookingForm
           prefill={newBooking}
           onClose={() => setNewBooking(null)}
-          onSaved={(message) => {
+          onSaved={(message, booking) => {
             setNewBooking(null);
             setSaved(message);
+            if (booking.advancePayments.length > 0) setReceiptFor(booking);
           }}
         />
       )}
+      <ReceiptSheet
+        booking={receiptFor}
+        receiptId={receiptFor?.advancePayments[0]?.receiptId ?? null}
+        onClose={() => setReceiptFor(null)}
+      />
     </div>
   );
 }

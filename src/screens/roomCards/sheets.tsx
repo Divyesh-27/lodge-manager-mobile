@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, CalendarCheck, ChevronLeft, ChevronRight, ListChecks, LogIn } from 'lucide-react';
+import { Ban, CalendarCheck, ChevronLeft, ChevronRight, Eye, ListChecks, LogIn, Sparkles } from 'lucide-react';
 import { Button, Notice, Sheet, SheetOption } from '@/components/ui';
 import { MONTH_NAMES } from '@/lib/format';
 import type { Room } from '@/types';
@@ -16,6 +16,7 @@ export function FreeRoomSheet({
   dateStr,
   today,
   heldByOther = false,
+  allowMultiple = true,
   onChoose,
   onClose,
 }: {
@@ -24,6 +25,8 @@ export function FreeRoomSheet({
   dateStr: string;
   today: string;
   heldByOther?: boolean;
+  /** "Choose Multiple" needs the Rooms tab's selection mode; the calendar hides it. */
+  allowMultiple?: boolean;
   onChoose: (c: FreeChoice) => void;
   onClose: () => void;
 }) {
@@ -47,13 +50,60 @@ export function FreeRoomSheet({
             disabled={!a.checkIn.enabled}
             onClick={() => onChoose('checkIn')}
           />
-          <SheetOption
-            icon={<ListChecks size={26} />}
-            title="Choose Multiple"
-            description="Select several free rooms for one booking"
-            onClick={() => onChoose('multiple')}
-          />
+          {allowMultiple && (
+            <SheetOption
+              icon={<ListChecks size={26} />}
+              title="Choose Multiple"
+              description="Select several free rooms for one booking"
+              onClick={() => onChoose('multiple')}
+            />
+          )}
           <SheetOption icon={<Ban size={26} />} title="Nothing" description="Close, change nothing" tone="muted" onClick={() => onChoose('nothing')} />
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/**
+ * A room flagged for cleaning, tapped on today's cards: mark it clean (the
+ * desktop's "Mark Room X as Cleaned and Available"), or open the booking on it.
+ */
+export function CleaningRoomSheet({
+  room,
+  hasBooking,
+  busy,
+  error,
+  onMarkClean,
+  onViewBooking,
+  onClose,
+}: {
+  room: Room | null;
+  hasBooking: boolean;
+  busy: boolean;
+  error: string | null;
+  onMarkClean: () => void;
+  onViewBooking: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet open={!!room} onClose={onClose} title={room ? `Room ${room.roomNo} · Cleaning` : ''}>
+      {room && (
+        <>
+          <SheetOption
+            icon={<Sparkles size={26} />}
+            title={busy ? 'Marking clean…' : 'Mark Clean'}
+            description="The room is ready: it becomes available on both apps"
+            disabled={busy}
+            onClick={onMarkClean}
+          />
+          {hasBooking && <SheetOption icon={<Eye size={26} />} title="View booking" description="Open the booking on this room" onClick={onViewBooking} />}
+          <SheetOption icon={<Ban size={26} />} title="Nothing" description="Close, change nothing" tone="muted" onClick={onClose} />
+          {error && (
+            <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+              {error}
+            </div>
+          )}
         </>
       )}
     </Sheet>

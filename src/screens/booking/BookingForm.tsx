@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, X, Zap } from 'lucide-react';
+import { ChevronLeft, History, X, Zap } from 'lucide-react';
 import { DateTimeField } from '@/components/DateTimeField';
 import { ChipSelect, NumberField, Stepper, Switch, TextField } from '@/components/fields';
 import { Button, Notice } from '@/components/ui';
 import { useData } from '@/data/store';
+import type { MobileBooking } from '@/data/mappers';
 import { createBooking, toLocalInput, type NewBookingInput } from '@/data/writes';
 import { useBackHandler } from '@/lib/backStack';
 import { formatRupees } from '@/lib/format';
@@ -12,6 +13,8 @@ import { useRoomHolds } from '@/sync/useHolds';
 import type { ExtraCharge } from '@/types';
 import { normalizeToDayStr } from '@/utils/availabilityUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
+import { PreviousGuestSheet } from './PreviousGuestSheet';
+import type { PreviousGuest } from './previousGuests';
 import { RoomPicker, useRateOf } from './RoomPicker';
 import {
   acToNonAcDiscount,
@@ -47,7 +50,15 @@ function initialCheckIn(date: string, today: string): string {
   return `${date}T12:00`;
 }
 
-export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPrefill; onClose: () => void; onSaved: (message: string) => void }) {
+export function BookingForm({
+  prefill,
+  onClose,
+  onSaved,
+}: {
+  prefill: BookingPrefill;
+  onClose: () => void;
+  onSaved: (message: string, booking: MobileBooking) => void;
+}) {
   const today = useToday();
   const { bookings, invoiceSettings } = useData();
   const rateOf = useRateOf();
@@ -58,6 +69,8 @@ export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPre
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [guestSearchOpen, setGuestSearchOpen] = useState(false);
+  const [filledFrom, setFilledFrom] = useState<string | null>(null);
 
   // A hold on each selected room while the form is open, renewed every 2 min.
   useRoomHolds(roomNos, true);
@@ -74,7 +87,22 @@ export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPre
       setStep(STEPS[stepIndex - 1].id);
     }
   };
-  useBackHandler(true, goBack);
+  useBackHandler(!guestSearchOpen, goBack);
+
+  /** Only the guest's own details; room, dates and money are left as they are. */
+  const fillFromGuest = (g: PreviousGuest) => {
+    setValues((p) => ({
+      ...p,
+      guestName: g.guestName,
+      mobile: g.mobile,
+      address: g.address,
+      identityProofType: (ID_PROOF_TYPES as readonly string[]).includes(g.identityProofType) ? g.identityProofType : p.identityProofType,
+      carNo: g.carNo.toUpperCase(),
+      carModel: g.carModel,
+    }));
+    setFilledFrom(g.guestName);
+    setGuestSearchOpen(false);
+  };
 
   const goNext = () => {
     if (problems.length > 0) return setShowErrors(true);
@@ -116,6 +144,7 @@ export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPre
       const saved = await createBooking(input);
       onSaved(
         `${saved.isReservation ? 'Reservation' : 'Check-in'} saved for ${saved.guestName}, room ${saved.roomNos.join(', ')}. Bill M-${saved.billNo}.`,
+        saved,
       );
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
@@ -178,6 +207,17 @@ export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPre
 
         {step === 'guest' && (
           <>
+            <button
+              type="button"
+              onClick={() => setGuestSearchOpen(true)}
+              className="flex min-h-touch w-full items-center gap-3 rounded-xl border border-accent/40 bg-accent/5 px-4 py-2 text-left active:bg-accent/10"
+            >
+              <History size={20} className="shrink-0 text-accent" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block text-base font-semibold text-accent">Previous guest</span>
+                <span className="block truncate text-sm text-muted-foreground">{filledFrom ? `Filled from ${filledFrom}'s last stay` : 'Search by name or mobile to fill the details'}</span>
+              </span>
+            </button>
             <TextField label="Guest name" value={values.guestName} onChange={(v) => set('guestName', v)} error={errorOf('guestName')} autoCapitalize="words" />
             <TextField label="Mobile" value={values.mobile} onChange={(v) => set('mobile', v)} type="tel" inputMode="tel" error={errorOf('mobile')} />
             <TextField label="Address" value={values.address} onChange={(v) => set('address', v)} multiline error={errorOf('address')} />
@@ -272,6 +312,8 @@ export function BookingForm({ prefill, onClose, onSaved }: { prefill: BookingPre
           </Button>
         )}
       </div>
+
+      <PreviousGuestSheet open={guestSearchOpen} onPick={fillFromGuest} onClose={() => setGuestSearchOpen(false)} />
     </div>
   );
 }
