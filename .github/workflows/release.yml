@@ -65,9 +65,6 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
-        if: steps.v.outputs.skip != 'true'
-
       - name: Install, test, build web
         if: steps.v.outputs.skip != 'true'
         env:
