@@ -204,7 +204,7 @@ export function CheckoutScreen({
         </Button>
       </div>
 
-      <AddAdvanceSheet open={advanceOpen} bookingId={booking.id} onClose={() => setAdvanceOpen(false)} />
+      <AddAdvanceSheet open={advanceOpen} bookingId={booking.id} max={Math.max(0, t.remaining)} onClose={() => setAdvanceOpen(false)} />
     </div>
   );
 }
@@ -218,7 +218,7 @@ function Line({ label, value, muted, danger, bold, big }: { label: ReactNode; va
   );
 }
 
-function AddAdvanceSheet({ open, bookingId, onClose }: { open: boolean; bookingId: string; onClose: () => void }) {
+function AddAdvanceSheet({ open, bookingId, max, onClose }: { open: boolean; bookingId: string; max: number; onClose: () => void }) {
   const [amount, setAmount] = useState(0);
   const [payMode, setPayMode] = useState<(typeof PAY_MODES)[number]>('Cash');
   const [note, setNote] = useState('');
@@ -240,11 +240,18 @@ function AddAdvanceSheet({ open, bookingId, onClose }: { open: boolean; bookingI
   };
   return (
     <Sheet open={open} onClose={onClose} title="Add an advance">
-      <NumberField label="Amount" prefix="₹" value={amount} onChange={setAmount} />
+      <NumberField
+        label="Amount"
+        prefix="₹"
+        value={amount}
+        onChange={setAmount}
+        hint={`up to ${formatRupees(max)}`}
+        error={amount > max ? `Only ${formatRupees(max)} is left to pay.` : undefined}
+      />
       <ChipSelect label="Paid by" value={payMode} options={PAY_MODES} onChange={(v) => v && setPayMode(v)} />
       <TextField label="Note" hint="transaction id, optional" value={note} onChange={setNote} />
       {error && <div className="text-sm text-destructive">{error}</div>}
-      <Button className="min-h-[56px] w-full" disabled={busy || amount <= 0} onClick={() => void save()}>
+      <Button className="min-h-[56px] w-full" disabled={busy || amount <= 0 || amount > max} onClick={() => void save()}>
         {busy ? 'Saving…' : `Add ${formatRupees(amount)}`}
       </Button>
     </Sheet>

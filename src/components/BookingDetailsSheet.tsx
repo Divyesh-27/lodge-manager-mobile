@@ -107,6 +107,14 @@ export function BookingDetailsSheet({
     setAction('edit');
   };
 
+  // Most that can still be paid in advance: what the stay's bill comes to now
+  // minus what is already paid. Keeps the checkout balance from going negative.
+  const advanceRoom = (() => {
+    if (!b || !('isReservation' in b)) return 0;
+    const t = computeBill(b as MobileBooking, defaultBillOptions(b as MobileBooking, invoiceSettings, toLocalInput(new Date())), { rooms, bookingRateSnapshots, invoiceSettings });
+    return Math.max(0, t.remaining);
+  })();
+
   return (
     <>
       <Sheet open={!!b && action === null} onClose={closeAll} title={b?.guestName ?? ''}>
@@ -256,13 +264,20 @@ export function BookingDetailsSheet({
       </Sheet>
 
       <Sheet open={!!b && action === 'advance'} onClose={() => setAction(null)} title="Add an advance">
-        <NumberField label="Amount" prefix="₹" value={amount} onChange={setAmount} />
+        <NumberField
+          label="Amount"
+          prefix="₹"
+          value={amount}
+          onChange={setAmount}
+          hint={`up to ${formatRupees(advanceRoom)}`}
+          error={amount > advanceRoom ? `The bill so far is covered except ${formatRupees(advanceRoom)}.` : undefined}
+        />
         <ChipSelect label="Paid by" value={payMode} options={PAY_MODES} onChange={(v) => v && setPayMode(v)} />
         <TextField label="Note" hint="transaction id, optional" value={note} onChange={setNote} />
         {error && <div className="text-sm text-destructive">{error}</div>}
         <Button
           className="min-h-[56px] w-full"
-          disabled={busy || amount <= 0}
+          disabled={busy || amount <= 0 || amount > advanceRoom}
           onClick={() =>
             b &&
             void run(async () => {
