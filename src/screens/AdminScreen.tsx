@@ -33,7 +33,7 @@ function AdminItem({
 
 export function AdminScreen({ onClose }: { onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-background">
+    <div className="fixed inset-0 z-40 flex flex-col bg-background" style={{ animation: 'slide-in-right 240ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
       {/* Header */}
       <div className="flex min-h-[56px] items-center gap-3 border-b px-4">
         <button type="button" onClick={onClose} className="flex h-12 w-12 items-center justify-center rounded-full text-lg font-semibold active:bg-secondary">

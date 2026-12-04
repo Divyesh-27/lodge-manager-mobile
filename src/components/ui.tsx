@@ -1,3 +1,4 @@
+import { usePresence } from '@/lib/usePresence';
 import { useCallback, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useBackHandler } from '@/lib/backStack';
@@ -73,7 +74,8 @@ export function SheetOption({
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const close = useCallback(() => onClose(), [onClose]);
   useBackHandler(open, close);
-  if (!open) return null;
+  const { mounted, closing } = usePresence(open, 200);
+  if (!mounted) return null;
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label={title}>
       <button
@@ -81,11 +83,11 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         aria-label="Close"
         className="absolute inset-0 bg-black/40"
         onClick={close}
-        style={{ animation: 'backdrop-fade 180ms ease-out both' }}
+        style={{ animation: closing ? 'backdrop-fade-out 200ms ease-in both' : 'backdrop-fade 180ms ease-out both' }}
       />
       <div
         className="pb-safe relative max-h-[85vh] overflow-y-auto rounded-t-2xl bg-background shadow-xl"
-        style={{ animation: 'sheet-slide-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+        style={{ animation: closing ? 'sheet-slide-down 200ms cubic-bezier(0.4, 0, 1, 1) both' : 'sheet-slide-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
       >
         <div className="mx-auto mt-2 h-1.5 w-12 rounded-full bg-muted/60" aria-hidden />
         <div className="flex items-center justify-between px-4 pt-2">
@@ -94,7 +96,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
             <X size={22} />
           </button>
         </div>
-        <div className="space-y-3 p-4">{children}</div>
+        <div className={`space-y-3 p-4 ${closing ? '' : 'stagger'}`}>{children}</div>
       </div>
     </div>
   );
@@ -138,7 +140,7 @@ export function StatusPill({ state }: { state: RoomDayState | 'cleaning' }) {
 
 export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section>
+    <section className="reveal">
       <div className="mb-2 flex items-center justify-between px-1">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
         {action}

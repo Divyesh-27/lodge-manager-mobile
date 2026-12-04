@@ -83,11 +83,11 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
         ) : (
           <ul className="space-y-2">
             {list.map((b) => (
-              <li key={b.id}>
+              <li key={b.id} className="reveal">
                 <button
                   type="button"
                   onClick={() => setDetails(b)}
-                  className="flex min-h-[72px] w-full items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left active:bg-secondary"
+                  className="press-scale flex min-h-[72px] w-full items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left active:bg-secondary"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-base font-semibold">{b.guestName}</div>

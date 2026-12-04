@@ -145,7 +145,8 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
   }
   y += 2;
   total('Less: Advance Paid:', `(-) ${m(t.totalAdvancePaid)}`);
-  total('Remaining Paid:', m(t.remaining));
+  if (t.remaining < 0) total('Refunded to Guest:', m(Math.abs(t.remaining)));
+  else total('Remaining Paid:', m(t.remaining));
   y += 1;
   doc.setLineWidth(0.7);
   doc.line(tx, y - step * 0.4, right, y - step * 0.4);

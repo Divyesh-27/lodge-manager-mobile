@@ -15,7 +15,9 @@ import { normalizeToDayStr } from '@/utils/availabilityUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 import { PreviousGuestSheet } from './PreviousGuestSheet';
 import type { PreviousGuest } from './previousGuests';
-import { RoomPicker, useRateOf } from './RoomPicker';
+import { RoomPicker } from './RoomPicker';
+import { lastCustomRate, maxAdvance, modeOptions } from './rates';
+import { getRoomRateForMode } from '@/utils/rateModeUtils';
 import {
   acToNonAcDiscount,
   allProblems,
@@ -60,8 +62,13 @@ export function BookingForm({
   onSaved: (message: string, booking: MobileBooking) => void;
 }) {
   const today = useToday();
-  const { bookings, invoiceSettings } = useData();
-  const rateOf = useRateOf();
+  const { bookings, invoiceSettings, rooms, rateModes, activeRateModeId, roomModeRates, bookingRateSnapshots } = useData();
+  const modes = modeOptions(rateModes);
+  const [rateModeId, setRateModeId] = useState(() => (modes.some((m) => m.id === activeRateModeId) ? activeRateModeId : modes[0].id));
+  /** roomNo -> rate typed at the desk, on top of the season rate. */
+  const [rateOverrides, setRateOverrides] = useState<Record<string, number>>({});
+  const seasonRateOf = (roomNo: string) => getRoomRateForMode(rooms.find((r) => r.roomNo === roomNo), rateModeId, roomModeRates);
+  const rateOf = (roomNo: string) => rateOverrides[roomNo] ?? seasonRateOf(roomNo);
 
   const [step, setStep] = useState<FormStep>('stay');
   const [values, setValues] = useState<BookingFormValues>(() => emptyForm(initialCheckIn(prefill.date, today), prefill.isReservation));
@@ -76,7 +83,9 @@ export function BookingForm({
   useRoomHolds(roomNos, true);
 
   const set = <K extends keyof BookingFormValues>(key: K, v: BookingFormValues[K]) => setValues((p) => ({ ...p, [key]: v }));
-  const problems = useMemo(() => stepProblems(step, values, roomNos, bookings), [step, values, roomNos, bookings]);
+  const perNight = roomNos.reduce((s, r) => s + rateOf(r), 0);
+  const stayMax = maxAdvance(perNight, values.days, values.discount);
+  const problems = useMemo(() => stepProblems(step, values, roomNos, bookings, stayMax), [step, values, roomNos, bookings, stayMax]);
   const errorOf = (field: Problem['field']) => (showErrors ? problems.find((p) => p.field === field)?.message : undefined);
 
   const stepIndex = STEPS.findIndex((s) => s.id === step);
@@ -126,7 +135,7 @@ export function BookingForm({
   };
 
   const save = async () => {
-    const all = allProblems(values, roomNos, bookings);
+    const all = allProblems(values, roomNos, bookings, stayMax);
     if (all.length > 0) {
       setShowErrors(true);
       setStep(all[0].step);
@@ -140,7 +149,8 @@ export function BookingForm({
     setSaveError(null);
     try {
       const extras: ExtraCharge[] = values.extraNote.trim() && values.extraAmt > 0 ? [{ desc: values.extraNote.trim(), amt: values.extraAmt }] : [];
-      const input: NewBookingInput = { ...values, roomNos, extras };
+      const overrides = Object.fromEntries(roomNos.filter((r) => r in rateOverrides).map((r) => [r, rateOverrides[r]]));
+      const input: NewBookingInput = { ...values, roomNos, extras, rateModeId, rateOverrides: overrides };
       const saved = await createBooking(input);
       onSaved(
         `${saved.isReservation ? 'Reservation' : 'Check-in'} saved for ${saved.guestName}, room ${saved.roomNos.join(', ')}. Bill M-${saved.billNo}.`,
@@ -154,7 +164,6 @@ export function BookingForm({
   };
 
   const nights = values.days;
-  const perNight = roomNos.reduce((s, r) => s + rateOf(r), 0);
   const roomTotal = perNight * nights;
 
   return (
@@ -202,6 +211,64 @@ export function BookingForm({
               />
               {errorOf('roomNos') && <div className="mt-2 text-sm text-destructive">{errorOf('roomNos')}</div>}
             </div>
+            {roomNos.length > 0 && (
+              <div className="space-y-3 rounded-xl border bg-card p-3">
+                <ChipSelect
+                  label="Rate"
+                  value={modes.find((m) => m.id === rateModeId)?.name ?? ''}
+                  options={modes.map((m) => m.name)}
+                  onChange={(name) => {
+                    const m = modes.find((x) => x.name === name);
+                    if (m) {
+                      setRateModeId(m.id);
+                      setRateOverrides({});
+                    }
+                  }}
+                />
+                {roomNos.map((roomNo) => {
+                  const season = seasonRateOf(roomNo);
+                  const last = lastCustomRate(roomNo, bookingRateSnapshots);
+                  const typed = rateOverrides[roomNo];
+                  return (
+                    <div key={roomNo} className="space-y-2">
+                      <NumberField
+                        label={`Room ${roomNo} · per night`}
+                        prefix="₹"
+                        value={rateOf(roomNo)}
+                        onChange={(v) => setRateOverrides((p) => ({ ...p, [roomNo]: v }))}
+                        hint={typed !== undefined && typed !== season ? `Custom · season rate ${formatRupees(season)}` : undefined}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {last !== null && last !== rateOf(roomNo) && (
+                          <button
+                            type="button"
+                            onClick={() => setRateOverrides((p) => ({ ...p, [roomNo]: last }))}
+                            className="press-scale min-h-touch rounded-full border border-accent/40 bg-accent/5 px-4 text-sm font-semibold text-accent"
+                          >
+                            Last custom {formatRupees(last)}
+                          </button>
+                        )}
+                        {typed !== undefined && typed !== season && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRateOverrides((p) => {
+                                const next = { ...p };
+                                delete next[roomNo];
+                                return next;
+                              })
+                            }
+                            className="press-scale min-h-touch rounded-full border px-4 text-sm text-muted-foreground"
+                          >
+                            Back to {formatRupees(season)}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </>
         )}
 
@@ -258,7 +325,14 @@ export function BookingForm({
               <p className="mt-2 text-xs text-muted-foreground">The final bill, GST and extras are settled at checkout (Phase 4).</p>
             </div>
 
-            <NumberField label="Advance paid" prefix="₹" value={values.advance} onChange={(v) => set('advance', v)} error={errorOf('advance')} />
+            <NumberField
+              label="Advance paid"
+              prefix="₹"
+              value={values.advance}
+              onChange={(v) => set('advance', v)}
+              error={errorOf('advance') ?? (values.advance > stayMax ? `Max ${formatRupees(stayMax)} for this stay.` : undefined)}
+              hint={`up to ${formatRupees(stayMax)}`}
+            />
             {values.advance > 0 && (
               <>
                 <ChipSelect label="Advance mode" value={values.advancePayMode} options={PAY_MODES} onChange={(v) => v && set('advancePayMode', v)} />

@@ -98,7 +98,7 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <main className="min-h-0 flex-1">
+      <main key={tab} className="screen-in min-h-0 flex-1">
         {tab === 'dashboard' && <DashboardScreen sync={sync} />}
         {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} />}
         {tab === 'calendar' && <CalendarScreen onNewBooking={setNewBooking} />}
@@ -175,13 +175,7 @@ export default function App() {
           className="fixed inset-0 z-40 flex flex-col bg-background"
           style={{ animation: 'slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
         >
-          <div className="flex min-h-[56px] items-center gap-3 border-b px-4">
-            <button type="button" onClick={() => setOverlay(null)} className="press-scale flex h-12 w-12 items-center justify-center rounded-full text-lg font-semibold active:bg-secondary">
-              ←
-            </button>
-            <h1 className="flex-1 text-lg font-bold">Staff</h1>
-          </div>
-          <div className="min-h-0 flex-1"><StaffScreen /></div>
+          <div className="min-h-0 flex-1"><StaffScreen onBack={() => setOverlay(null)} /></div>
         </div>
       )}
       {overlay === 'revenue' && <RevenueScreen onClose={() => setOverlay(null)} />}

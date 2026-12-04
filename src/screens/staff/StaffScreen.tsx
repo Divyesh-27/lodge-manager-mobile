@@ -19,7 +19,7 @@ const MARK_CHIP: Record<string, string> = {
   'Half Day': 'bg-status-maintenance/15 text-status-maintenance',
 };
 
-export function StaffScreen() {
+export function StaffScreen({ onBack }: { onBack?: () => void } = {}) {
   const today = useToday();
   const { employees, attendance, salaryAdvances, borrows, salaryAdjustments, salaryPayments, staffSynced, cacheLoaded, pendingIds } = useData();
   const [date, setDate] = useState(today);
@@ -54,7 +54,7 @@ export function StaffScreen() {
 
   return (
     <div className="flex h-full flex-col">
-      <ScreenHeader title="Staff">
+      <ScreenHeader title="Staff" onBack={onBack}>
         <div className="flex items-center justify-between px-2 pb-2">
           <Button variant="ghost" aria-label="Previous day" onClick={() => setDate((d) => addDays(d, -1))} className="w-14">
             <ChevronLeft size={26} />

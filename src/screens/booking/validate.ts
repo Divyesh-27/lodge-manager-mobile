@@ -76,7 +76,7 @@ export const emptyForm = (checkIn: string, isReservation: boolean): BookingFormV
 });
 
 /** Problems on one step, so Next can refuse to move on. */
-export function stepProblems(step: FormStep, v: BookingFormValues, roomNos: string[], bookings: Booking[]): Problem[] {
+export function stepProblems(step: FormStep, v: BookingFormValues, roomNos: string[], bookings: Booking[], stayMax?: number): Problem[] {
   const out: Problem[] = [];
   if (step === 'stay') {
     if (!v.checkIn) out.push({ step, field: 'checkIn', message: 'Pick a check-in date and time.' });
@@ -96,6 +96,8 @@ export function stepProblems(step: FormStep, v: BookingFormValues, roomNos: stri
   }
   if (step === 'money') {
     if (v.advance < 0) out.push({ step, field: 'advance', message: 'An advance cannot be negative.' });
+    else if (stayMax !== undefined && v.advance > stayMax)
+      out.push({ step, field: 'advance', message: `The advance cannot be more than the room total for this stay (₹${stayMax.toLocaleString('en-IN')}).` });
     if (v.discount < 0) out.push({ step, field: 'discount', message: 'A discount cannot be negative.' });
     if (v.extraAmt > 0 && !v.extraNote.trim()) out.push({ step, field: 'extraNote', message: 'Give the extra charge a description.' });
   }
@@ -103,8 +105,8 @@ export function stepProblems(step: FormStep, v: BookingFormValues, roomNos: stri
 }
 
 /** Every problem across the form, for the Save button. */
-export function allProblems(v: BookingFormValues, roomNos: string[], bookings: Booking[]): Problem[] {
-  return [...stepProblems('stay', v, roomNos, bookings), ...stepProblems('guest', v, roomNos, bookings), ...stepProblems('money', v, roomNos, bookings)];
+export function allProblems(v: BookingFormValues, roomNos: string[], bookings: Booking[], stayMax?: number): Problem[] {
+  return [...stepProblems('stay', v, roomNos, bookings), ...stepProblems('guest', v, roomNos, bookings), ...stepProblems('money', v, roomNos, bookings, stayMax)];
 }
 
 /**

@@ -72,6 +72,11 @@ describe('revenueDayFromRow', () => {
     expect(revenueDayFromRow({ id: 'x', date: '2026-11-05', cash: 1, online: 0, booking_count: 4 })).toMatchObject({ day: '2026-11-05', bookingIds: null, bookingCount: 4 });
     expect(revenueDayFromRow({ id: '2026-11-06', cash: null, online: null })).toMatchObject({ day: '2026-11-06', cash: 0, online: 0 });
   });
+  it('reads the real desktop row, where day holds the weekday name', () => {
+    expect(
+      revenueDayFromRow({ id: '2026-11-11', day: 'Wednesday', date: '2026-11-11', cash: '11550', online: '0', total: '11550', booking_ids: ['a', 'b', 'c'], booking_count: 3 }),
+    ).toMatchObject({ day: '2026-11-11', cash: 11550, online: 0, bookingCount: 3 });
+  });
   it('skips a row without a readable day', () => {
     expect(revenueDayFromRow({ id: 'today', cash: 5, online: 0 })).toBeNull();
   });

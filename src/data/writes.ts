@@ -1,6 +1,7 @@
 import type { AdvancePayment, BookingRateSnapshot, ExtraCharge } from '@/types';
 import type { checkoutColumns } from '@/billing/bill';
 import { buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
+import { snapshotWithOverrides } from '@/screens/booking/rates';
 import { advanceReceiptId, nextBillNumber } from './billNumber';
 import type { BookingRow } from './cloudRows';
 import { bookingToRow, type MobileBooking } from './mappers';
@@ -46,19 +47,24 @@ export interface NewBookingInput {
   discountNote?: string;
   showDiscountOnInvoice?: boolean;
   extras: ExtraCharge[];
+  /** Season picked at the desk; the active one when not given. */
+  rateModeId?: string;
+  /** roomNo -> hand-typed per-night rate. */
+  rateOverrides?: Record<string, number>;
   customerGstin?: string;
 }
 
 const ctx = writeContext;
 
 /** The per-night rates to lock into a new booking (the desktop's buildRateSnapshot). */
-export function snapshotForNewBooking(roomNos: string[]): BookingRateSnapshot {
+export function snapshotForNewBooking(roomNos: string[], modeId?: string, overrides: Record<string, number> = {}): BookingRateSnapshot {
   const { rooms, rateModes, activeRateModeId, roomModeRates } = useData.getState();
   const state = { rooms, rateModes: rateModes ?? undefined, activeRateModeId, roomModeRates };
   // Without the rate_modes table the phone can only know the Normal rate
   // (rooms.rent), so it locks that and says so (PRD / contract 3).
-  const mode = rateModes ? getActiveRateMode(state) : { id: NORMAL_RATE_MODE_ID, name: 'Normal' };
-  return buildRateSnapshot(roomNos, mode, state);
+  const picked = modeId && rateModes ? rateModes.find((m) => m.id === modeId) : undefined;
+  const mode = picked ?? (rateModes ? getActiveRateMode(state) : { id: NORMAL_RATE_MODE_ID, name: 'Normal' });
+  return snapshotWithOverrides(buildRateSnapshot(roomNos, mode, state), overrides);
 }
 
 const commit = (c: WriteContext, row: BookingRow, op: 'insert' | 'update' | 'delete', extra?: Record<string, unknown>) =>
@@ -115,7 +121,7 @@ export async function createBooking(input: NewBookingInput, now: Date = new Date
     source: 'mobile',
   };
 
-  const snapshot = snapshotForNewBooking(input.roomNos);
+  const snapshot = snapshotForNewBooking(input.roomNos, input.rateModeId, input.rateOverrides);
   const row = bookingToRow(booking, { deviceId: c.deviceId, snapshot });
   await commit(c, row, 'insert');
   return booking;
@@ -149,14 +155,33 @@ async function patch(id: string, fn: RowPatch, now: Date): Promise<void> {
  * checked out. Its rooms are then set to cleaning, as the desktop's
  * checkout does (src/data/roomStatusWrites.ts).
  */
-export async function checkoutBooking(id: string, columns: ReturnType<typeof checkoutColumns>, now: Date = new Date()): Promise<void> {
+export async function checkoutBooking(
+  id: string,
+  columns: ReturnType<typeof checkoutColumns>,
+  now: Date = new Date(),
+  /** When the advance is more than the bill: money handed back at checkout. */
+  refund?: { amount: number; payMode: AdvancePayment['payMode'] },
+): Promise<void> {
   let roomNos: string[] = [];
   await patch(
     id,
     (row) => {
       if (row.status !== 'CHECKED_IN') throw new Error(row.status === 'COMPLETED' ? 'This booking is already checked out.' : 'Only a checked-in booking can be checked out.');
       roomNos = (row.room_nos ?? []).map(String);
-      return { ...row, ...columns };
+      if (!refund || !(refund.amount > 0)) return { ...row, ...columns };
+      // Saved as a negative advance dated at checkout, in the same row write as
+      // the checkout. The desktop's revenue sums every advance by its day and
+      // mode, so the refund comes off that day's cash/online and the advances
+      // then equal the bill (balance 0).
+      const list = (row.advance_payments ?? []) as AdvancePayment[];
+      const entry: AdvancePayment = {
+        receiptId: advanceReceiptId({ billNo: row.bill_no ?? 0, billDate: row.bill_date ?? '', billPrefix: row.bill_prefix ?? undefined }, list.length + 1),
+        date: now.toISOString(),
+        amount: -refund.amount,
+        payMode: refund.payMode,
+        note: 'Refund to guest',
+      };
+      return { ...row, ...columns, advance_payments: [...list, entry], advance_total: (Number(row.advance_total) || 0) - refund.amount };
     },
     now,
   );

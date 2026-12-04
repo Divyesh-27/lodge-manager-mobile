@@ -39,6 +39,7 @@ export function CheckoutScreen({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [advanceOpen, setAdvanceOpen] = useState(false);
+  const [refundMode, setRefundMode] = useState<(typeof PAY_MODES)[number]>('Cash');
 
   useBackHandler(!advanceOpen, onClose);
 
@@ -61,14 +62,15 @@ export function CheckoutScreen({
   const confirm = async () => {
     if (saving) return;
     setError(null);
-    if (t.remaining < 0) {
-      setError('The advance paid is more than the bill. Check the nights, discount and advances.');
-      return;
-    }
-    if (!window.confirm(`Confirm payment of remaining ${formatRupees(t.remaining)} and check out ${booking.guestName}?`)) return;
+    const refund = t.remaining < 0 ? Math.abs(t.remaining) : 0;
+    const question = refund
+      ? `Give back ${formatRupees(refund)} (${refundMode}) to ${booking.guestName} and check out?`
+      : `Confirm payment of remaining ${formatRupees(t.remaining)} and check out ${booking.guestName}?`;
+    if (!window.confirm(question)) return;
     setSaving(true);
     try {
-      await checkoutBooking(booking.id, checkoutColumns(opts, t, new Date()));
+      const now = new Date();
+      await checkoutBooking(booking.id, checkoutColumns(opts, t, now), now, refund ? { amount: refund, payMode: refundMode } : undefined);
       onDone(
         `${booking.guestName} checked out of room ${booking.roomNos.join(', ')}. Bill ${billNo || ''} ${formatRupees(t.totalAmount)}.`.replace('  ', ' '),
         makeBillDoc(booking, billNo, opts, t, settings?.gst_number),
@@ -174,8 +176,18 @@ export function CheckoutScreen({
             </div>
             <Line label="Advance paid" value={`− ${formatRupees(t.totalAdvancePaid)}`} muted />
             <div className="border-t pt-2">
-              <Line label="To collect now" value={formatRupees(t.remaining)} big />
+              {t.remaining < 0 ? (
+                <Line label="Refund to guest" value={formatRupees(Math.abs(t.remaining))} big danger />
+              ) : (
+                <Line label="To collect now" value={formatRupees(t.remaining)} big />
+              )}
             </div>
+            {t.remaining < 0 && (
+              <div className="pt-2">
+                <p className="mb-2 text-sm text-muted-foreground">The advance is more than the bill. Give the difference back to the guest.</p>
+                <ChipSelect label="Refund by" value={refundMode} options={PAY_MODES} onChange={(v) => v && setRefundMode(v)} />
+              </div>
+            )}
           </div>
         </Section>
 
@@ -188,7 +200,7 @@ export function CheckoutScreen({
 
       <div className="border-t bg-card p-4">
         <Button className="min-h-[56px] w-full text-base" disabled={saving} onClick={() => void confirm()}>
-          {saving ? 'Checking out…' : `Collect ${formatRupees(t.remaining)} · Check out`}
+          {saving ? 'Checking out…' : t.remaining < 0 ? `Refund ${formatRupees(Math.abs(t.remaining))} · Check out` : `Collect ${formatRupees(t.remaining)} · Check out`}
         </Button>
       </div>
 

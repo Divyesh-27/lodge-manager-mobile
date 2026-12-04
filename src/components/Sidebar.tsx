@@ -1,3 +1,4 @@
+import { usePresence } from '@/lib/usePresence';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ChartColumn,
@@ -105,6 +106,7 @@ export function Sidebar({
   const [signingOut, setSigningOut] = useState(false);
   const { lastSyncAt, pulling, sending, pullError, sendError, realtime, missingTables, needsAttention, access } = useData();
   const busy = pulling || sending;
+  const { mounted, closing } = usePresence(open, 200);
 
   const close = useCallback(() => onClose(), [onClose]);
   useBackHandler(open, close);
@@ -133,15 +135,24 @@ export function Sidebar({
     setTimeout(() => onNavigate(page), 150);
   };
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Menu">
       {/* Backdrop */}
-      <button type="button" aria-label="Close menu" className="absolute inset-0 bg-black/40" onClick={close} />
+      <button
+        type="button"
+        aria-label="Close menu"
+        className="absolute inset-0 bg-black/40"
+        onClick={close}
+        style={{ animation: closing ? 'backdrop-fade-out 200ms ease-in both' : 'backdrop-fade 220ms ease-out both' }}
+      />
 
       {/* Drawer from the right */}
-      <div className="pb-safe relative ml-auto flex h-full w-[85vw] max-w-[360px] flex-col overflow-y-auto bg-background shadow-2xl">
+      <div
+        className="pb-safe relative ml-auto flex h-full w-[85vw] max-w-[360px] flex-col overflow-y-auto bg-background shadow-2xl"
+        style={{ animation: closing ? 'drawer-out 200ms cubic-bezier(0.4, 0, 1, 1) both' : 'drawer-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b px-5 py-4">
           <div className="min-w-0 flex-1">
@@ -153,7 +164,7 @@ export function Sidebar({
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 p-4">
+        <div className={`flex-1 space-y-4 p-4 ${closing ? '' : 'stagger'}`}>
           {/* Needs attention banner */}
           {needsAttention.length > 0 && (
             <button

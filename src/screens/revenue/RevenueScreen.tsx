@@ -32,7 +32,7 @@ export function RevenueScreen({ onClose }: { onClose: () => void }) {
   const latest = revenueDays.length ? revenueDays[revenueDays.length - 1].day : null;
 
   return (
-    <div className="pt-safe pb-safe fixed inset-0 z-30 flex flex-col bg-background">
+    <div className="pt-safe pb-safe fixed inset-0 z-30 flex flex-col bg-background" style={{ animation: 'slide-in-right 240ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
       <header className="flex min-h-touch items-center justify-between border-b px-2">
         <button type="button" onClick={onClose} aria-label="Close" className="flex h-12 w-12 items-center justify-center rounded-full active:bg-secondary">
           <X size={22} />

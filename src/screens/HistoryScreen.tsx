@@ -21,7 +21,7 @@ export function HistoryScreen({ onClose }: { onClose: () => void }) {
   const filtered = useMemo(() => history.filter((b) => matchesSearch(b, query)), [history, query]);
 
   return (
-    <div className="pt-safe fixed inset-0 z-40 flex flex-col bg-background">
+    <div className="pt-safe fixed inset-0 z-40 flex flex-col bg-background" style={{ animation: 'slide-in-right 240ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
       <div className="flex min-h-[56px] items-center gap-3 border-b px-2">
         <button type="button" onClick={onClose} aria-label="Back" className="flex h-12 w-12 items-center justify-center rounded-full text-lg font-semibold active:bg-secondary">
           ←
@@ -60,7 +60,7 @@ export function HistoryScreen({ onClose }: { onClose: () => void }) {
                 key={b.id}
                 type="button"
                 onClick={() => setOpen(b)}
-                className="flex w-full items-center gap-2 rounded-xl border bg-card p-4 text-left active:bg-secondary"
+                className="reveal press-scale flex w-full items-center gap-2 rounded-xl border bg-card p-4 text-left active:bg-secondary"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
