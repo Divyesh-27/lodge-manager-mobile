@@ -53,7 +53,7 @@ export function SheetOption({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`flex min-h-[64px] w-full items-center gap-4 rounded-xl border px-4 py-3 text-left active:bg-secondary disabled:opacity-50 ${
+      className={`press-scale flex min-h-[64px] w-full items-center gap-4 rounded-xl border px-4 py-3 text-left active:bg-secondary disabled:opacity-50 ${
         tone === 'muted' ? 'border-transparent bg-secondary/60' : 'border-border bg-card'
       }`}
     >
@@ -76,12 +76,21 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label={title}>
-      <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40" onClick={close} />
-      <div className="pb-safe relative max-h-[85vh] overflow-y-auto rounded-t-2xl bg-background shadow-xl">
+      <button
+        type="button"
+        aria-label="Close"
+        className="absolute inset-0 bg-black/40"
+        onClick={close}
+        style={{ animation: 'backdrop-fade 180ms ease-out both' }}
+      />
+      <div
+        className="pb-safe relative max-h-[85vh] overflow-y-auto rounded-t-2xl bg-background shadow-xl"
+        style={{ animation: 'sheet-slide-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+      >
         <div className="mx-auto mt-2 h-1.5 w-12 rounded-full bg-muted/60" aria-hidden />
         <div className="flex items-center justify-between px-4 pt-2">
           <h2 className="text-lg font-bold">{title}</h2>
-          <button type="button" onClick={close} aria-label="Close" className="flex h-12 w-12 items-center justify-center rounded-full active:bg-secondary">
+          <button type="button" onClick={close} aria-label="Close" className="flex h-12 w-12 items-center justify-center rounded-full active:bg-secondary press-scale">
             <X size={22} />
           </button>
         </div>

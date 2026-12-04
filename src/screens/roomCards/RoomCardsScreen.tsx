@@ -24,6 +24,9 @@ type SheetState =
   | { kind: 'month' }
   | null;
 
+/** Direction the content slides in from when the date changes. */
+type SlideDir = 'left' | 'right' | null;
+
 export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPrefill) => void }) {
   const today = useToday();
   const rooms = useData((s) => s.rooms);
@@ -41,6 +44,18 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [cleaningBusy, setCleaningBusy] = useState(false);
   const [cleaningError, setCleaningError] = useState<string | null>(null);
+
+  // Slide animation direction for day changes.
+  const [slideDir, setSlideDir] = useState<SlideDir>(null);
+  // Increments on each date change to force remount of the grid for fresh animations.
+  const [gridKey, setGridKey] = useState(0);
+
+  // Wrapped setDate that also triggers the slide animation.
+  const goToDate = useCallback((next: string, dir: SlideDir) => {
+    setSlideDir(dir);
+    setGridKey((k) => k + 1);
+    setDate(next);
+  }, []);
 
   // Selection clears when the day changes.
   useEffect(() => {
@@ -138,27 +153,44 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
     if (!rect || !start.current) return;
     const dir = swipeDecision(start.current, { x: e.clientX - rect.left, y: e.clientY - rect.top }, rect.width);
     start.current = null;
-    if (dir === 'next') setDate((d) => addDays(d, 1));
-    if (dir === 'prev') setDate((d) => addDays(d, -1));
+    if (dir === 'next') goToDate(addDays(date, 1), 'right');
+    if (dir === 'prev') goToDate(addDays(date, -1), 'left');
   };
 
   const checkInBar = selectionCheckIn(date, today);
+
+  // Pick the slide animation based on direction.
+  const slideAnim = slideDir === 'right'
+    ? 'slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both'
+    : slideDir === 'left'
+      ? 'slide-in-left 220ms cubic-bezier(0.22, 1, 0.36, 1) both'
+      : undefined;
 
   return (
     <div className="flex h-full flex-col">
       <ScreenHeader title="Room Cards">
         <div className="flex items-center justify-between px-2 pb-2">
-          <Button variant="ghost" aria-label="Previous day" onClick={() => setDate((d) => addDays(d, -1))} className="w-14">
+          <Button variant="ghost" aria-label="Previous day" onClick={() => goToDate(addDays(date, -1), 'left')} className="w-14 press-scale">
             <ChevronLeft size={26} />
           </Button>
           <button type="button" onClick={() => setSheet({ kind: 'month' })} className="min-h-touch flex-1 text-center active:opacity-70">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{monthTitle(date)}</div>
-            <div className="text-lg font-bold">
+            <div
+              key={`month-${date}`}
+              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+              style={{ animation: 'date-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+            >
+              {monthTitle(date)}
+            </div>
+            <div
+              key={`day-${date}`}
+              className="text-lg font-bold"
+              style={{ animation: 'date-pop 250ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+            >
               {weekdayShort(date)} {formatDayLabel(date)}
               {date === today ? <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">Today</span> : null}
             </div>
           </button>
-          <Button variant="ghost" aria-label="Next day" onClick={() => setDate((d) => addDays(d, 1))} className="w-14">
+          <Button variant="ghost" aria-label="Next day" onClick={() => goToDate(addDays(date, 1), 'right')} className="w-14 press-scale">
             <ChevronRight size={26} />
           </Button>
         </div>
@@ -174,7 +206,9 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
       >
         {isPast && <Notice>Past date: cards are read-only.</Notice>}
         {date === today && !selecting && cleaningRooms.length > 0 && (
-          <div className="mb-3 flex items-center gap-3 rounded-xl border border-status-cleaning/40 bg-status-cleaning/10 px-3 py-2">
+          <div className="mb-3 flex items-center gap-3 rounded-xl border border-status-cleaning/40 bg-status-cleaning/10 px-3 py-2"
+            style={{ animation: 'card-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+          >
             <Sparkles size={20} className="shrink-0 text-status-cleaning" aria-hidden />
             <div className="min-w-0 flex-1 text-sm">
               <div className="font-semibold">
@@ -182,7 +216,7 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
               </div>
               <div className="truncate text-muted-foreground">{cleaningRooms.join(', ')}</div>
             </div>
-            <Button variant="secondary" className="shrink-0 text-sm" disabled={cleaningBusy} onClick={markAllClean}>
+            <Button variant="secondary" className="shrink-0 text-sm press-scale" disabled={cleaningBusy} onClick={markAllClean}>
               {cleaningBusy ? 'Marking…' : cleaningRooms.length === 1 ? 'Mark clean' : 'Mark all clean'}
             </Button>
           </div>
@@ -198,8 +232,12 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
         ) : rooms.length === 0 ? (
           <Empty>No rooms yet. Rooms arrive from the desktop on the first sync.</Empty>
         ) : (
-          <div className="mt-3 grid grid-cols-3 gap-2.5">
-            {rooms.map((room) => {
+          <div
+            key={gridKey}
+            className="mt-3 grid grid-cols-3 gap-2.5"
+            style={slideAnim ? { animation: slideAnim } : undefined}
+          >
+            {rooms.map((room, i) => {
               const st = statuses.get(room.roomNo)!;
               const heldByOther = held.has(room.roomNo);
               return (
@@ -214,6 +252,7 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
                   heldByOther={heldByOther}
                   pending={!!st.booking && pendingIds.includes(st.booking.id)}
                   onTap={() => open(room)}
+                  index={i}
                 />
               );
             })}
@@ -221,7 +260,7 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
         )}
         {date !== today && !selecting && (
           <div className="mt-4 flex justify-center">
-            <Button variant="outline" onClick={() => setDate(today)}>
+            <Button variant="outline" onClick={() => goToDate(today, date > today ? 'left' : 'right')} className="press-scale">
               Back to today
             </Button>
           </div>
@@ -229,17 +268,19 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
       </div>
 
       {selecting && (
-        <div className="pb-safe border-t bg-card px-4 pt-3">
+        <div className="pb-safe border-t bg-card px-4 pt-3"
+          style={{ animation: 'sheet-slide-up 200ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+        >
           <div className="mb-2 text-sm font-semibold">{selectionLabel(selected.size)}</div>
           <div className="grid grid-cols-2 gap-2 pb-3">
-            <Button disabled={selected.size === 0} onClick={() => continueWith(true)}>
+            <Button disabled={selected.size === 0} onClick={() => continueWith(true)} className="press-scale">
               Continue as Reservation
             </Button>
-            <Button variant="secondary" disabled={selected.size === 0 || !checkInBar.enabled} onClick={() => continueWith(false)}>
+            <Button variant="secondary" disabled={selected.size === 0 || !checkInBar.enabled} onClick={() => continueWith(false)} className="press-scale">
               Continue as Check-In
             </Button>
             {!checkInBar.enabled && <div className="col-span-2 text-xs text-muted-foreground">{checkInBar.reason}</div>}
-            <Button variant="outline" className="col-span-2" onClick={cancelSelection}>
+            <Button variant="outline" className="col-span-2 press-scale" onClick={cancelSelection}>
               Cancel
             </Button>
           </div>
@@ -269,7 +310,7 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
         fromHistory={sheet?.kind === 'details' ? sheet.fromHistory : false}
         onClose={() => setSheet(null)}
       />
-      {sheet?.kind === 'month' && <MonthPickerSheet open dateStr={date} today={today} onPick={setDate} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'month' && <MonthPickerSheet open dateStr={date} today={today} onPick={(d) => goToDate(d, d > date ? 'right' : 'left')} onClose={() => setSheet(null)} />}
     </div>
   );
 }
