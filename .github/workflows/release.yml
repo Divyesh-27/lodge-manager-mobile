@@ -81,8 +81,9 @@ jobs:
         env:
           KS: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
         run: |
-          mkdir -p ~/.android
-          echo "$KS" | base64 -d > ~/.android/debug.keystore
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          echo "LODGE_DEBUG_KEYSTORE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android | grep -E "Alias|SHA256"
 
       - name: Build APK
         if: steps.v.outputs.skip != 'true'
@@ -90,6 +91,21 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      # The installed app's certificate (v1.0.0, built on the PC). Android refuses
+      # an update signed with anything else, so never publish one.
+      - name: Verify signing key
+        if: steps.v.outputs.skip != 'true'
+        env:
+          EXPECTED: 73d738e55cc82dd62cb36883730f24ab3d045e48d49a57d2b2c3f8c83352b43f
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          GOT=$("$BT/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep -m1 "SHA-256" | awk '{print $NF}')
+          echo "APK certificate: $GOT"
+          if [ "$GOT" != "$EXPECTED" ]; then
+            echo "::error::APK is signed with a different key than the installed app. Not publishing."
+            exit 1
+          fi
 
       - name: Publish release
         if: steps.v.outputs.skip != 'true'
