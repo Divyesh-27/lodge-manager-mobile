@@ -9,7 +9,7 @@ import { formatRupees } from '@/lib/format';
 import { formatTimeOf } from '@/lib/datetime';
 import { useToday } from '@/lib/useToday';
 import type { BookingPrefill } from '@/screens/booking/BookingForm';
-import { normalizeToDayStr } from '@/utils/availabilityUtils';
+import { getCheckoutDayStr, normalizeToDayStr } from '@/utils/availabilityUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 
 type Filter = 'active' | 'future' | 'arrivals';
@@ -99,6 +99,9 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <StatusPill state={b.isReservation ? 'reserved' : 'occupied'} />
+                    {!b.isReservation && getCheckoutDayStr(b.checkIn, b.days || 1) < today && (
+                      <span className="rounded-full bg-destructive px-2.5 py-0.5 text-xs font-semibold text-white">Checkout overdue</span>
+                    )}
                     {pendingIds.includes(b.id) ? (
                       <span className="flex items-center gap-1 text-xs font-medium text-status-reserved">
                         <CloudUpload size={12} aria-hidden /> Pending

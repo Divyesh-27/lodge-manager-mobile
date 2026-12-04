@@ -210,17 +210,20 @@ describe('outbox behaviour while sending', () => {
     expect(cloud.bookings.has(saved.id)).toBe(true);
   });
 
-  it('a cancel removes the booking from the cloud', async () => {
+  it('a cancel keeps the booking as CANCELLED, and a restore brings it back', async () => {
     await use(a);
     const saved = await createBooking(booking());
     await sendOutbox(a.db, a.id, cloud.deps());
     expect(cloud.bookings.size).toBe(1);
 
-    const { cancelBooking } = await import('@/data/writes');
+    const { cancelBooking, restoreBooking } = await import('@/data/writes');
     await cancelBooking(saved.id, 'Guest cancelled by phone');
     expect(await sendOutbox(a.db, a.id, cloud.deps())).toMatchObject({ sent: 1 });
-    expect(cloud.bookings.size).toBe(0);
-    expect(await loadTable(a.db, 'bookings')).toEqual([]);
+    expect(cloud.bookings.get(saved.id)).toMatchObject({ status: 'CANCELLED', cancel_reason: 'Guest cancelled by phone' });
+
+    await restoreBooking(saved.id);
+    expect(await sendOutbox(a.db, a.id, cloud.deps())).toMatchObject({ sent: 1 });
+    expect(cloud.bookings.get(saved.id)).toMatchObject({ status: 'RESERVED', cancelled_at: null });
   });
 });
 

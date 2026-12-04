@@ -2,6 +2,7 @@ import type { AdvancePayment, BookingRateSnapshot, ExtraCharge } from '@/types';
 import type { checkoutColumns } from '@/billing/bill';
 import { buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { snapshotWithOverrides } from '@/screens/booking/rates';
+import { findFirstConflictDate } from '@/utils/roomDayStatus';
 import { advanceReceiptId, nextBillNumber } from './billNumber';
 import type { BookingRow } from './cloudRows';
 import { bookingToRow, type MobileBooking } from './mappers';
@@ -265,13 +266,35 @@ export async function changeStay(
 export async function cancelBooking(id: string, reason: string, now: Date = new Date()): Promise<void> {
   const trimmed = reason.trim();
   if (!trimmed) throw new Error('A cancellation needs a reason.');
-  const c = await ctx();
-  const row = await currentRow(c, id);
-  if (!row) throw new Error('That booking is no longer on this phone.');
-  await commit(
-    c,
-    { ...row, cancelled_at: now.toISOString(), cancel_reason: trimmed, device: c.deviceId, source: 'mobile' },
-    'delete',
-    { reason: trimmed },
+  // Kept, not deleted: it moves to History > Cancelled and can be restored.
+  await patch(
+    id,
+    (row) => {
+      if (row.status === 'COMPLETED') throw new Error('A checked-out bill cannot be cancelled.');
+      return { ...row, status: 'CANCELLED', cancelled_at: now.toISOString(), cancel_reason: trimmed };
+    },
+    now,
+  );
+}
+
+/**
+ * Brings a cancelled booking back as a reservation (check it in from there).
+ * Refused if its room is taken for those nights in the meantime.
+ */
+export async function restoreBooking(id: string, now: Date = new Date()): Promise<void> {
+  const { bookings } = useData.getState();
+  await patch(
+    id,
+    (row) => {
+      if (row.status !== 'CANCELLED') throw new Error('Only a cancelled booking can be restored.');
+      const checkIn = row.check_in ?? '';
+      const days = Number(row.days) || 1;
+      for (const roomNo of (row.room_nos ?? []).map(String)) {
+        const clash = findFirstConflictDate(roomNo, checkIn, days, bookings.filter((b) => b.id !== id));
+        if (clash) throw new Error(`Room ${roomNo} is booked by someone else on ${clash}. Free it first, then restore.`);
+      }
+      return { ...row, status: 'RESERVED', cancelled_at: null, cancel_reason: null };
+    },
+    now,
   );
 }

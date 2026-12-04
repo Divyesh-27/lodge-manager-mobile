@@ -20,7 +20,7 @@ import {
   bookingFromRow,
   historyFromRow,
   invoiceSettingsFromRow,
-  isHistoryRow,
+  isCancelledRow, isHistoryRow,
   roomFromRow,
   snapshotFromRow,
   type MobileBooking,
@@ -44,6 +44,8 @@ export interface DerivedData {
   rooms: Room[];
   bookings: MobileBooking[];
   history: MobileHistoryRecord[];
+  /** Newest cancellation first. Restorable from History. */
+  cancelled: MobileBooking[];
   roomStatus: Record<string, string | undefined>;
   invoiceSettings: InvoiceSettings;
   customCategories: string[];
@@ -86,15 +88,18 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
 
   const bookings: MobileBooking[] = [];
   const history: MobileHistoryRecord[] = [];
+  const cancelled: MobileBooking[] = [];
   const bookingRateSnapshots: Record<string, BookingRateSnapshot> = {};
   for (const row of rows.bookings ?? []) {
     if (isHistoryRow(row)) history.push(historyFromRow(row));
+    else if (isCancelledRow(row)) cancelled.push(bookingFromRow(row));
     else bookings.push(bookingFromRow(row));
     const snap = snapshotFromRow(row);
     if (snap) bookingRateSnapshots[row.id] = snap;
   }
   bookings.sort((a, b) => a.checkIn.localeCompare(b.checkIn));
   history.sort((a, b) => b.checkoutDate.localeCompare(a.checkoutDate));
+  cancelled.sort((a, b) => (b.cancelledAt ?? '').localeCompare(a.cancelledAt ?? ''));
 
   const settingsRow = (rows.invoice_settings ?? []).find((r) => r.id === 'default-settings') ?? rows.invoice_settings?.[0];
   const invoiceSettings = invoiceSettingsFromRow(settingsRow);
@@ -128,6 +133,7 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     rooms,
     bookings,
     history,
+    cancelled,
     roomStatus,
     invoiceSettings,
     customCategories,

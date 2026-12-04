@@ -12,7 +12,7 @@ export interface Bookkeeping {
   source?: string | null;
 }
 
-export type BookingStatus = 'RESERVED' | 'CHECKED_IN' | 'COMPLETED';
+export type BookingStatus = 'RESERVED' | 'CHECKED_IN' | 'COMPLETED' | 'CANCELLED';
 
 export interface BookingRow extends Bookkeeping {
   id: string;

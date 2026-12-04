@@ -310,7 +310,7 @@ export function BookingDetailsSheet({
 
       <Sheet open={!!b && action === 'cancel'} onClose={() => setAction(null)} title={`Cancel ${b?.isReservation ? 'reservation' : 'booking'}`}>
         <Notice tone="warn">
-          This removes the booking for {b?.guestName} in room {b?.roomNos.join(', ')} from the phone and the desktop. It cannot be undone here.
+          The booking for {b?.guestName} in room {b?.roomNos.join(', ')} moves to History › Cancelled on every device and the room is freed. You can restore it from there.
         </Notice>
         <TextField label="Reason" hint="required" value={reason} onChange={setReason} multiline />
         {error && <div className="text-sm text-destructive">{error}</div>}

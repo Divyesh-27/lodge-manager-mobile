@@ -128,7 +128,7 @@ export async function countCloud(key: CountKey, retentionDays: number = RETENTIO
       key === 'rooms'
         ? c.from('rooms').select('id', head)
         : key === 'activeBookings'
-          ? c.from('bookings').select('id', head).or('status.neq.COMPLETED,status.is.null')
+          ? c.from('bookings').select('id', head).or('status.is.null,status.in.(RESERVED,CHECKED_IN)')
           : key === 'history'
             ? c.from('bookings').select('id', head).eq('status', 'COMPLETED').gte('checkout_date', cutoff)
             : key === 'employees'
