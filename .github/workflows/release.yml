@@ -1,0 +1,107 @@
+# Builds the APK and publishes a GitHub release whenever package.json's
+# "version" is new. Phones on the app see the update banner on next launch.
+#
+# To ship an update: bump "version" in package.json and push. That's it.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   ANDROID_DEBUG_KEYSTORE  base64 of the PC's %USERPROFILE%\.android\debug.keystore
+#                           (the key the installed app is signed with; a different
+#                           key makes Android refuse the update)
+#   MOBILE_ENV              contents of the local .env (Supabase URL + publishable key)
+
+name: Release APK
+
+on:
+  push:
+    branches: [phase-4-checkout-sync, main]
+    paths: [package.json, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "v$VERSION is already released; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check secrets
+        if: steps.v.outputs.skip != 'true'
+        env:
+          KS: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+          ENVF: ${{ secrets.MOBILE_ENV }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$ENVF" ]; then
+            echo "::error::Secrets ANDROID_DEBUG_KEYSTORE and MOBILE_ENV must be set. Refusing to publish an APK signed with a different key."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.skip != 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        if: steps.v.outputs.skip != 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+        if: steps.v.outputs.skip != 'true'
+
+      - name: Install, test, build web
+        if: steps.v.outputs.skip != 'true'
+        env:
+          ENVF: ${{ secrets.MOBILE_ENV }}
+        run: |
+          printf '%s\n' "$ENVF" > .env
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+          npx cap sync android
+
+      - name: Install signing key
+        if: steps.v.outputs.skip != 'true'
+        env:
+          KS: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          mkdir -p ~/.android
+          echo "$KS" | base64 -d > ~/.android/debug.keystore
+
+      - name: Build APK
+        if: steps.v.outputs.skip != 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Publish release
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          V=${{ steps.v.outputs.version }}
+          cp android/app/build/outputs/apk/debug/app-debug.apk "lodge-manager-$V.apk"
+          NOTES=$(git log -1 --format=%B)
+          gh release create "v$V" "lodge-manager-$V.apk" \
+            --title "Lodge Manager Mobile v$V" \
+            --notes "$NOTES" \
+            --target "$GITHUB_SHA"
+          rm -f .env

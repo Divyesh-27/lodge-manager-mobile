@@ -109,7 +109,11 @@ export default function App() {
       <UpdateBanner />
 
       {saved && (
-        <div role="status" className="border-t border-status-available/40 bg-status-available/10 px-4 py-3 text-sm font-medium">
+        <div
+          role="status"
+          className="border-t border-status-available/40 bg-status-available/10 px-4 py-3 text-sm font-medium"
+          style={{ animation: 'toast-enter 250ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+        >
           <span className="flex items-start gap-2">
             <CircleCheck size={18} className="mt-0.5 shrink-0 text-status-available" aria-hidden />
             {saved}
@@ -127,11 +131,11 @@ export default function App() {
                   type="button"
                   onClick={() => { setTab(id); setOverlay(null); }}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+                  className={`press-scale relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors duration-200 ${
                     active ? 'text-accent' : 'text-muted-foreground'
                   }`}
                 >
-                  <Icon size={22} strokeWidth={active ? 2.4 : 2} aria-hidden />
+                  <Icon size={22} strokeWidth={active ? 2.4 : 2} aria-hidden className="transition-transform duration-200" />
                   {label}
                 </button>
               </li>
@@ -142,12 +146,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
+              className="press-scale relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
             >
               <Menu size={22} strokeWidth={2} aria-hidden />
               Menu
               {sync.chip.kind !== 'synced' && (
-                <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-status-maintenance" aria-label="sync needs a look" />
+                <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-status-maintenance animate-pulse" aria-label="sync needs a look" />
               )}
             </button>
           </li>
@@ -167,9 +171,12 @@ export default function App() {
 
       {/* Full-screen overlays from sidebar navigation */}
       {overlay === 'staff' && (
-        <div className="fixed inset-0 z-40 flex flex-col bg-background">
+        <div
+          className="fixed inset-0 z-40 flex flex-col bg-background"
+          style={{ animation: 'slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+        >
           <div className="flex min-h-[56px] items-center gap-3 border-b px-4">
-            <button type="button" onClick={() => setOverlay(null)} className="flex h-12 w-12 items-center justify-center rounded-full text-lg font-semibold active:bg-secondary">
+            <button type="button" onClick={() => setOverlay(null)} className="press-scale flex h-12 w-12 items-center justify-center rounded-full text-lg font-semibold active:bg-secondary">
               ←
             </button>
             <h1 className="flex-1 text-lg font-bold">Staff</h1>
