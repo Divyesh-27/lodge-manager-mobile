@@ -121,7 +121,15 @@ export const ROOM_STATUS_ENTITY = 'room_statuses';
  * ("101"), so the phone has to write that id, not a UUID.
  */
 const ROOM_NO_RE = /^[A-Za-z0-9][A-Za-z0-9 _./-]{0,31}$/;
-const validEntityId = (entity: string, id: string) => UUID_RE.test(id) || (entity === ROOM_STATUS_ENTITY && ROOM_NO_RE.test(id));
+/**
+ * Settings tables keyed by the desktop's own ids: seasons ("normal",
+ * "mode-<uuid>"), season rates ("<mode>:<room>"), rooms (room number) and
+ * invoice settings ("default-settings").
+ */
+export const CONFIG_ENTITIES = new Set(['rate_modes', 'room_mode_rates', 'rooms', 'invoice_settings']);
+const CONFIG_ID_RE = /^[A-Za-z0-9][A-Za-z0-9 _./:-]{0,80}$/;
+const validEntityId = (entity: string, id: string) =>
+  UUID_RE.test(id) || (entity === ROOM_STATUS_ENTITY && ROOM_NO_RE.test(id)) || (CONFIG_ENTITIES.has(entity) && CONFIG_ID_RE.test(id));
 
 /**
  * Queues a write. The same `id` enqueued twice is stored once (idempotent).

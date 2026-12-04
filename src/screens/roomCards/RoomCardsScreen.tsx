@@ -27,7 +27,16 @@ type SheetState =
 /** Direction the content slides in from when the date changes. */
 type SlideDir = 'left' | 'right' | null;
 
-export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPrefill) => void }) {
+export function RoomCardsScreen({
+  onNewBooking,
+  focusRoom = null,
+  onFocusDone,
+}: {
+  onNewBooking: (p: BookingPrefill) => void;
+  /** Room tapped on the Dashboard: open its sheet for today. */
+  focusRoom?: string | null;
+  onFocusDone?: () => void;
+}) {
   const today = useToday();
   const rooms = useData((s) => s.rooms);
   const bookings = useData((s) => s.bookings);
@@ -120,6 +129,19 @@ export function RoomCardsScreen({ onNewBooking }: { onNewBooking: (p: BookingPre
     else if (st.state === 'free') setSheet({ kind: 'free', room, status: st, heldByOther });
     // maintenance: nothing to do on the phone in Phase 2
   };
+
+  // Dashboard tap: jump to today, then open that room exactly as a tap here would.
+  useEffect(() => {
+    if (!focusRoom || !cacheLoaded) return;
+    if (date !== today) {
+      setDate(today);
+      return;
+    }
+    const room = rooms.find((r) => r.roomNo === focusRoom);
+    onFocusDone?.();
+    if (room) open(room);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRoom, date, today, cacheLoaded, rooms]);
 
   const choose = (c: FreeChoice) => {
     const s = sheet;

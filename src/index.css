@@ -298,16 +298,12 @@
   .stagger > *:nth-child(12) { animation-delay: 360ms; }
 
   /*
-   * Scroll reveal: elements fade and rise as they scroll into view. Uses the
-   * WebView's scroll-driven animations (Chrome 115+, runs off the main thread,
-   * so scrolling stays smooth). Older WebViews just show the element.
+   * Rise-in when an item appears. Plain CSS keyframes (no scroll timeline),
+   * so it plays the same on every Android WebView, once, and never leaves an
+   * item half-faded.
    */
-  @supports (animation-timeline: view()) {
-    .reveal {
-      animation: rise-in linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 60%;
-    }
+  .reveal {
+    animation: rise-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 

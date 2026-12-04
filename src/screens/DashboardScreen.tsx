@@ -20,7 +20,7 @@ const COUNTS: { key: RoomStatusType; label: string; cls: string }[] = [
   { key: 'maintenance', label: 'Maintenance', cls: 'maintenance' },
 ];
 
-export function DashboardScreen({ sync }: { sync: SyncStatus }) {
+export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpenRoom?: (roomNo: string) => void }) {
   const today = useToday();
   const { rooms, bookings, roomStatus, rateModes, activeRateModeId, roomModeRates, cacheLoaded, lastSyncAt } = useData();
 
@@ -110,10 +110,16 @@ export function DashboardScreen({ sync }: { sync: SyncStatus }) {
                     const st = statusByRoom.get(r.roomNo)!;
                     const key = st === 'available' ? 'free' : st;
                     return (
-                      <span key={r.roomNo} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm font-semibold">
+                      <button
+                        type="button"
+                        key={r.roomNo}
+                        onClick={() => onOpenRoom?.(r.roomNo)}
+                        aria-label={`Room ${r.roomNo}, ${st}`}
+                        className="press-scale inline-flex min-h-touch items-center gap-1.5 rounded-lg border bg-background px-3 text-base font-semibold active:bg-secondary"
+                      >
                         <span className={`h-2.5 w-2.5 rounded-full ${STATE_BG[key as keyof typeof STATE_BG]}`} aria-hidden />
                         {r.roomNo}
-                      </span>
+                      </button>
                     );
                   })}
                 </div>

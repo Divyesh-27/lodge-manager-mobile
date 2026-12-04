@@ -158,6 +158,7 @@ export function Sidebar({
           <div className="min-w-0 flex-1">
             <div className="text-lg font-bold">Menu</div>
             <div className="truncate text-sm text-muted-foreground">{email ?? 'Not signed in'}</div>
+            <div className="text-xs text-muted-foreground">App version {__APP_VERSION__}</div>
           </div>
           <button type="button" onClick={close} aria-label="Close" className="flex h-12 w-12 items-center justify-center rounded-full active:bg-secondary">
             <X size={22} />

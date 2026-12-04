@@ -159,3 +159,21 @@ describe('backoffMs', () => {
     expect(backoffMs(1, () => 1)).toBe(2400);
   });
 });
+
+describe('settings ids (Admin Controls)', () => {
+  it('accepts the desktop ids of seasons, season rates, rooms and invoice settings', async () => {
+    for (const [entity, id] of [
+      ['rate_modes', 'normal'],
+      ['rate_modes', 'mode-1fac6f85-e634-44d4-aa80-7a6500f264ce'],
+      ['room_mode_rates', 'mode-1fac6f85-e634-44d4-aa80-7a6500f264ce:201'],
+      ['room_mode_rates', 'summer:215'],
+      ['rooms', '201'],
+      ['invoice_settings', 'default-settings'],
+    ] as const) {
+      await expect(enqueue(db, { entity, entityId: id, op: 'update', payload: { table: entity } }, clock)).resolves.toMatchObject({ entityId: id });
+    }
+  });
+  it('still refuses non-UUID ids for bookings and staff', async () => {
+    await expect(enqueue(db, { entity: 'employees', entityId: 'summer:215', op: 'insert', payload: {} }, clock)).rejects.toThrow(/UUID/);
+  });
+});

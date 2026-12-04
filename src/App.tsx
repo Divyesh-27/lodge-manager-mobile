@@ -39,6 +39,12 @@ const TABS: { id: TabId; label: string; Icon: typeof LayoutDashboard }[] = [
 export default function App() {
   const auth = useAuth();
   const [tab, setTab] = useState<TabId>('dashboard');
+  /** A room tapped on the Dashboard: the Rooms tab opens it for today. */
+  const [focusRoom, setFocusRoom] = useState<string | null>(null);
+  const openRoom = (roomNo: string) => {
+    setFocusRoom(roomNo);
+    setTab('rooms');
+  };
   const [newBooking, setNewBooking] = useState<BookingPrefill | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   // A just-saved booking whose advance receipt is being offered (never printed by itself).
@@ -99,8 +105,8 @@ export default function App() {
   return (
     <div className="flex h-full flex-col">
       <main key={tab} className="screen-in min-h-0 flex-1">
-        {tab === 'dashboard' && <DashboardScreen sync={sync} />}
-        {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} />}
+        {tab === 'dashboard' && <DashboardScreen sync={sync} onOpenRoom={openRoom} />}
+        {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} focusRoom={focusRoom} onFocusDone={() => setFocusRoom(null)} />}
         {tab === 'calendar' && <CalendarScreen onNewBooking={setNewBooking} />}
         {tab === 'bookings' && <BookingsScreen onNewBooking={setNewBooking} />}
       </main>

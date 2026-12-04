@@ -29,7 +29,8 @@ export function StaffScreen({ onBack }: { onBack?: () => void } = {}) {
   const [error, setError] = useState<string | null>(null);
 
   const data: StaffInput = { attendance, salaryAdvances, borrows, salaryAdjustments, salaryPayments };
-  const active = useMemo(() => employees.filter((e) => !e.deleted_at), [employees]);
+  // Removed (inactive) staff are hidden, as on the desktop's attendance list.
+  const active = useMemo(() => employees.filter((e) => !e.deleted_at && e.status !== 'inactive'), [employees]);
 
   const markOn = useMemo(() => {
     const map = new Map<string, string>();
