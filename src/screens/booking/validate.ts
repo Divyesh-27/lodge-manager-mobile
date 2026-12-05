@@ -91,8 +91,9 @@ export function stepProblems(step: FormStep, v: BookingFormValues, roomNos: stri
   if (step === 'guest') {
     if (!v.guestName.trim()) out.push({ step, field: 'guestName', message: 'Please enter the guest name.' });
     if (!v.mobile.trim()) out.push({ step, field: 'mobile', message: 'Please enter a mobile number.' });
-    if (!v.address.trim()) out.push({ step, field: 'address', message: 'Please enter the address.' });
-    if (!v.persons.trim() || Number(v.persons) < 1) out.push({ step, field: 'persons', message: 'How many persons are staying?' });
+    // Address, persons, ID and the rest are optional (owner's rule, 5 Dec
+    // 2026): a pre-booking saves with name, mobile, dates and room, and the
+    // desk is reminded of missing details at check-in.
   }
   if (step === 'money') {
     if (v.advance < 0) out.push({ step, field: 'advance', message: 'An advance cannot be negative.' });
@@ -159,3 +160,18 @@ export const OCCUPATIONS = [
 export const ID_PROOF_TYPES = ['Aadhaar Card', 'Driving Licence', 'PAN Card', 'Election Card (Voter ID)', 'Passport'];
 
 export const PAY_MODES: BookingFormValues['advancePayMode'][] = ['Cash', 'UPI', 'Card', 'Other'];
+
+/** What is still missing when a guest checks in. Empty when nothing is. */
+export function missingAtCheckIn(b: { address?: string; identityProofType?: string }): string[] {
+  const out: string[] = [];
+  if (!b.address?.trim()) out.push('address');
+  if (!b.identityProofType?.trim()) out.push('ID proof');
+  return out;
+}
+
+/** The check-in reminder; true when the desk chooses to go on. */
+export function confirmMissingDetails(b: { guestName?: string; address?: string; identityProofType?: string }): boolean {
+  const missing = missingAtCheckIn(b);
+  if (missing.length === 0) return true;
+  return window.confirm(`${b.guestName || 'This guest'} has no ${missing.join(' or ')} yet. Check in anyway? You can add it later with Edit.`);
+}

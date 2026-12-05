@@ -4,8 +4,10 @@ import { DateTimeField } from '@/components/DateTimeField';
 import { ChipSelect, NumberField, Stepper, Switch, TextField } from '@/components/fields';
 import { Button, Notice } from '@/components/ui';
 import { useData } from '@/data/store';
-import type { MobileBooking } from '@/data/mappers';
-import { createBooking, toLocalInput, type NewBookingInput } from '@/data/writes';
+import type { MobileBooking, MobileHistoryRecord } from '@/data/mappers';
+import { createBooking, toLocalInput, updateBooking, type NewBookingInput } from '@/data/writes';
+import type { AdvancePayment } from '@/types';
+import { toLocalDateTimeString } from '@/utils/dateUtils';
 import { useBackHandler } from '@/lib/backStack';
 import { formatRupees } from '@/lib/format';
 import { useToday } from '@/lib/useToday';
@@ -28,6 +30,7 @@ import {
   OCCUPATIONS,
   PAY_MODES,
   stepProblems,
+  confirmMissingDetails,
   type BookingFormValues,
   type FormStep,
   type Problem,
@@ -52,27 +55,72 @@ function initialCheckIn(date: string, today: string): string {
   return `${date}T12:00`;
 }
 
+/** The form's values for an existing booking, so every field can be edited. */
+function valuesOf(b: MobileBooking | MobileHistoryRecord): BookingFormValues {
+  const extra = b.extras?.[0];
+  return {
+    isReservation: !('finalAmount' in b) && !!b.isReservation,
+    guestName: b.guestName ?? '',
+    mobile: b.mobile ?? '',
+    address: b.address ?? '',
+    persons: b.persons ?? '',
+    otherPersons: b.otherPersons ?? '',
+    age: b.age ?? '',
+    occupation: b.occupation ?? '',
+    identityProofType: b.identityProofType ?? '',
+    carNo: b.carNo ?? '',
+    carModel: b.carModel ?? '',
+    coming: b.coming ?? '',
+    going: b.going ?? '',
+    checkIn: toLocalDateTimeString(b.checkIn) || b.checkIn,
+    days: b.days || 1,
+    advance: 0,
+    advancePayMode: 'Cash',
+    advanceNote: '',
+    payMode: b.payMode || 'Cash',
+    discount: b.discount || 0,
+    discountReason: b.discountReason || 'Normal Discount',
+    discountNote: b.discountNote ?? '',
+    showDiscountOnInvoice: b.showDiscountOnInvoice ?? true,
+    extraNote: extra?.desc ?? '',
+    extraAmt: extra?.amt ?? 0,
+    customerGstin: b.customerGstin ?? '',
+  };
+}
+
 export function BookingForm({
   prefill,
+  editing,
   onClose,
   onSaved,
 }: {
   prefill: BookingPrefill;
+  /** Set to edit this booking (any state) instead of making a new one. */
+  editing?: MobileBooking | MobileHistoryRecord;
   onClose: () => void;
   onSaved: (message: string, booking: MobileBooking) => void;
 }) {
   const today = useToday();
-  const { bookings, invoiceSettings, rooms, rateModes, activeRateModeId, roomModeRates, bookingRateSnapshots } = useData();
+  const { bookings: allBookings, invoiceSettings, rooms, rateModes, activeRateModeId, roomModeRates, bookingRateSnapshots } = useData();
+  /** Everyone else's bookings: the edited booking never clashes with itself. */
+  const bookings = useMemo(() => (editing ? allBookings.filter((b) => b.id !== editing.id) : allBookings), [allBookings, editing]);
+  const completed = !!editing && 'finalAmount' in editing;
+  const editSnap = editing ? bookingRateSnapshots[editing.id] : undefined;
   const modes = modeOptions(rateModes);
-  const [rateModeId, setRateModeId] = useState(() => (modes.some((m) => m.id === activeRateModeId) ? activeRateModeId : modes[0].id));
-  /** roomNo -> rate typed at the desk, on top of the season rate. */
-  const [rateOverrides, setRateOverrides] = useState<Record<string, number>>({});
+  const [rateModeId, setRateModeId] = useState(() =>
+    editSnap && modes.some((m) => m.id === editSnap.modeId) ? editSnap.modeId : modes.some((m) => m.id === activeRateModeId) ? activeRateModeId : modes[0].id,
+  );
+  /** roomNo -> rate typed at the desk, on top of the season rate. An edit starts from the rates the booking locked in. */
+  const [rateOverrides, setRateOverrides] = useState<Record<string, number>>(() => ({ ...(editSnap?.rates ?? {}) }));
+  /** Edit only: the booking's advances, each amount editable (0 removes it). */
+  const [advances, setAdvances] = useState<AdvancePayment[]>(() => (editing?.advancePayments ?? []).map((p) => ({ ...p })));
+  const [checkoutAt, setCheckoutAt] = useState(() => (completed ? toLocalDateTimeString((editing as MobileHistoryRecord).checkoutDate) : ''));
   const seasonRateOf = (roomNo: string) => getRoomRateForMode(rooms.find((r) => r.roomNo === roomNo), rateModeId, roomModeRates);
   const rateOf = (roomNo: string) => rateOverrides[roomNo] ?? seasonRateOf(roomNo);
 
   const [step, setStep] = useState<FormStep>('stay');
-  const [values, setValues] = useState<BookingFormValues>(() => emptyForm(initialCheckIn(prefill.date, today), prefill.isReservation));
-  const [roomNos, setRoomNos] = useState<string[]>(prefill.roomNos);
+  const [values, setValues] = useState<BookingFormValues>(() => (editing ? valuesOf(editing) : emptyForm(initialCheckIn(prefill.date, today), prefill.isReservation)));
+  const [roomNos, setRoomNos] = useState<string[]>(editing ? editing.roomNos : prefill.roomNos);
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -80,12 +128,19 @@ export function BookingForm({
   const [filledFrom, setFilledFrom] = useState<string | null>(null);
 
   // A hold on each selected room while the form is open, renewed every 2 min.
-  useRoomHolds(roomNos, true);
+  useRoomHolds(roomNos, !completed);
 
   const set = <K extends keyof BookingFormValues>(key: K, v: BookingFormValues[K]) => setValues((p) => ({ ...p, [key]: v }));
   const perNight = roomNos.reduce((s, r) => s + rateOf(r), 0);
   const stayMax = maxAdvance(perNight, values.days, values.discount);
-  const problems = useMemo(() => stepProblems(step, values, roomNos, bookings, stayMax), [step, values, roomNos, bookings, stayMax]);
+  const advancesTotal = advances.reduce((sum, p) => sum + (p.amount || 0), 0);
+  // A checked-out bill may hold a refund (a negative advance), so no cap there.
+  const checkedValues = editing ? { ...values, advance: completed ? 0 : advancesTotal } : values;
+  const problems = useMemo(
+    () => (completed && step === 'stay' ? stepProblems(step, checkedValues, roomNos, [], stayMax) : stepProblems(step, checkedValues, roomNos, bookings, stayMax)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [step, values, roomNos, bookings, stayMax, advancesTotal, completed],
+  );
   const errorOf = (field: Problem['field']) => (showErrors ? problems.find((p) => p.field === field)?.message : undefined);
 
   const stepIndex = STEPS.findIndex((s) => s.id === step);
@@ -134,7 +189,39 @@ export function BookingForm({
     setValues((p) => ({ ...p, discount: res.discount, discountReason: 'AC to Non AC Conversion', discountNote: 'AC room converted to Non-AC' }));
   };
 
+  const saveEdit = async () => {
+    if (!editing) return;
+    const all = allProblems(checkedValues, roomNos, completed ? [] : bookings, stayMax);
+    if (all.length > 0) {
+      setShowErrors(true);
+      setStep(all[0].step);
+      setSaveError(all[0].message);
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const extras: ExtraCharge[] = values.extraNote.trim() && values.extraAmt > 0 ? [{ desc: values.extraNote.trim(), amt: values.extraAmt }] : [];
+      const overrides = Object.fromEntries(roomNos.filter((r) => r in rateOverrides).map((r) => [r, rateOverrides[r]]));
+      await updateBooking(editing.id, {
+        ...values,
+        roomNos,
+        rateModeId,
+        rateOverrides: overrides,
+        advancePayments: advances,
+        extras,
+        checkoutAt: completed ? checkoutAt : undefined,
+      });
+      onSaved(`Saved changes to ${values.guestName.trim()}'s booking.`, editing as MobileBooking);
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
+    if (editing) return saveEdit();
     const all = allProblems(values, roomNos, bookings, stayMax);
     if (all.length > 0) {
       setShowErrors(true);
@@ -144,6 +231,8 @@ export function BookingForm({
     }
     const warning = duplicateMobileWarning(values.mobile, bookings);
     if (warning && !window.confirm(warning)) return;
+    // Checking in now: remind about a missing address or ID, but let it go.
+    if (!values.isReservation && !confirmMissingDetails(values)) return;
 
     setSaving(true);
     setSaveError(null);
@@ -174,7 +263,7 @@ export function BookingForm({
             {stepIndex === 0 ? <X size={22} /> : <ChevronLeft size={24} />}
           </button>
           <h1 className="text-base font-bold">
-            {values.isReservation ? 'New reservation' : 'New check-in'} · {STEPS[stepIndex].label}
+            {editing ? 'Edit booking' : values.isReservation ? 'New reservation' : 'New check-in'} · {STEPS[stepIndex].label}
           </h1>
           <span className="w-12 text-center text-sm text-muted-foreground">
             {stepIndex + 1}/{STEPS.length}
@@ -190,13 +279,16 @@ export function BookingForm({
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {step === 'stay' && (
           <>
-            <Switch
-              label="Reservation"
-              hint={values.isReservation ? 'Blocks the rooms; the guest checks in later.' : 'The guest is checking in now.'}
-              checked={values.isReservation}
-              onChange={(v) => set('isReservation', v)}
-            />
+            {!editing && (
+              <Switch
+                label="Reservation"
+                hint={values.isReservation ? 'Only name, mobile, dates and room are needed now. The rest can be added at check-in.' : 'The guest is checking in now.'}
+                checked={values.isReservation}
+                onChange={(v) => set('isReservation', v)}
+              />
+            )}
             <DateTimeField label="Check-in" value={values.checkIn} onChange={(v) => set('checkIn', v)} error={errorOf('checkIn')} />
+            {completed && <DateTimeField label="Check-out" value={checkoutAt} onChange={setCheckoutAt} />}
             <Stepper label="Nights" value={values.days} onChange={(v) => set('days', v)} />
             <div className="text-sm text-muted-foreground">
               {formatDayLabel(normalizeToDayStr(values.checkIn))} · {nights} night{nights === 1 ? '' : 's'}
@@ -208,6 +300,7 @@ export function BookingForm({
                 days={values.days}
                 selected={roomNos}
                 onToggle={(roomNo) => setRoomNos((p) => (p.includes(roomNo) ? p.filter((r) => r !== roomNo) : [...p, roomNo]))}
+                excludeId={editing?.id}
               />
               {errorOf('roomNos') && <div className="mt-2 text-sm text-destructive">{errorOf('roomNos')}</div>}
             </div>
@@ -322,9 +415,30 @@ export function BookingForm({
                   <span>− {formatRupees(values.discount)}</span>
                 </div>
               )}
-              <p className="mt-2 text-xs text-muted-foreground">The final bill, GST and extras are settled at checkout (Phase 4).</p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {completed ? 'Saving recalculates this bill, GST included.' : 'GST and the final bill are worked out at checkout.'}
+              </p>
             </div>
 
+            {editing ? (
+              <div className="space-y-3 rounded-xl border bg-card p-3">
+                <div className="text-sm font-semibold">Advances paid</div>
+                {advances.length === 0 && <p className="text-sm text-muted-foreground">No advance on this booking. Add one with Add Advance.</p>}
+                {advances.map((p, i) => (
+                  <div key={p.receiptId ?? i} className="grid grid-cols-2 gap-2">
+                    <NumberField
+                      label={p.amount < 0 ? 'Refund' : `Advance ${i + 1}`}
+                      prefix="₹"
+                      value={Math.abs(p.amount)}
+                      onChange={(v) => setAdvances((list) => list.map((x, j) => (j === i ? { ...x, amount: x.amount < 0 ? -v : v } : x)))}
+                      hint={`${toLocalDateTimeString(p.date).slice(0, 10).split('-').reverse().join('-')} · 0 removes it`}
+                    />
+                    <ChipSelect label="Mode" value={p.payMode} options={PAY_MODES} onChange={(v) => v && setAdvances((list) => list.map((x, j) => (j === i ? { ...x, payMode: v } : x)))} />
+                  </div>
+                ))}
+                {!completed && advancesTotal > stayMax && <div className="text-sm text-destructive">Advances total {formatRupees(advancesTotal)}; the most for this stay is {formatRupees(stayMax)}.</div>}
+              </div>
+            ) : (
             <NumberField
               label="Advance paid"
               prefix="₹"
@@ -333,7 +447,8 @@ export function BookingForm({
               error={errorOf('advance') ?? (values.advance > stayMax ? `Max ${formatRupees(stayMax)} for this stay.` : undefined)}
               hint={`up to ${formatRupees(stayMax)}`}
             />
-            {values.advance > 0 && (
+            )}
+            {!editing && values.advance > 0 && (
               <>
                 <ChipSelect label="Advance mode" value={values.advancePayMode} options={PAY_MODES} onChange={(v) => v && set('advancePayMode', v)} />
                 <TextField label="Advance note" hint="transaction id, optional" value={values.advanceNote} onChange={(v) => set('advanceNote', v)} />
@@ -378,7 +493,7 @@ export function BookingForm({
       <div className="border-t bg-card p-4">
         {step === 'money' ? (
           <Button className="min-h-[56px] w-full text-base" disabled={saving} onClick={() => void save()}>
-            {saving ? 'Saving…' : values.isReservation ? 'Save reservation' : 'Save check-in'}
+            {saving ? 'Saving…' : editing ? 'Save changes' : values.isReservation ? 'Save reservation' : 'Save check-in'}
           </Button>
         ) : (
           <Button className="min-h-[56px] w-full text-base" onClick={goNext}>

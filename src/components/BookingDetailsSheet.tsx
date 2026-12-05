@@ -1,9 +1,11 @@
+import { useEditBooking } from '@/data/editBooking';
+import { confirmMissingDetails } from '@/screens/booking/validate';
 import { useState } from 'react';
 import { Ban, CloudUpload, FileText, LogIn, LogOut, Pencil, Plus, Printer } from 'lucide-react';
 import { ChipSelect, NumberField, TextField } from '@/components/fields';
 import { billLabel, type MobileBooking, type MobileHistoryRecord } from '@/data/mappers';
 import { useData } from '@/data/store';
-import { addAdvance, cancelBooking, convertToCheckIn, editGuestDetails, toLocalInput } from '@/data/writes';
+import { addAdvance, cancelBooking, convertToCheckIn, toLocalInput } from '@/data/writes';
 import { formatRupees } from '@/lib/format';
 import { formatDateTime } from '@/lib/datetime';
 import { useToday } from '@/lib/useToday';
@@ -49,9 +51,6 @@ export function BookingDetailsSheet({
   // Cancel form
   const [reason, setReason] = useState('');
   // Edit form
-  const [guestName, setGuestName] = useState('');
-  const [mobile, setMobile] = useState('');
-  const [address, setAddress] = useState('');
 
   const b = booking;
   const state = !b ? 'free' : fromHistory ? 'occupied' : b.isReservation ? 'reserved' : 'occupied';
@@ -99,12 +98,12 @@ export function BookingDetailsSheet({
     }
   };
 
+  /** The full edit form: every field, for a reservation, a stay or a past bill. */
   const openEdit = () => {
     if (!b) return;
-    setGuestName(b.guestName);
-    setMobile(b.mobile);
-    setAddress(b.address);
-    setAction('edit');
+    const booking = b;
+    closeAll();
+    useEditBooking.getState().open(booking);
   };
 
   // Most that can still be paid in advance: what the stay's bill comes to now
@@ -127,7 +126,7 @@ export function BookingDetailsSheet({
                 <StatusPill state={state} />
               )}
               <span className="text-sm text-muted-foreground">
-                {fromHistory ? 'Read only' : b.isReservation ? 'Reservation' : 'Checked in'}
+                {fromHistory ? 'Checked out' : b.isReservation ? 'Reservation' : 'Checked in'}
                 {billLabel(b) ? ` · Bill ${billLabel(b)}` : ''}
               </span>
             </div>
@@ -148,6 +147,7 @@ export function BookingDetailsSheet({
                       disabled={busy || !canConvert}
                       onClick={() => {
                         if (!window.confirm(`Check in ${b.guestName} now?`)) return;
+                        if (!confirmMissingDetails(b)) return;
                         void run(() => convertToCheckIn(b.id), closeAll);
                       }}
                     >
@@ -171,7 +171,7 @@ export function BookingDetailsSheet({
                 {!lastAdvance && <p className="px-1 text-sm text-muted-foreground">No advance yet, so there is no receipt to print.</p>}
                 <div className="grid grid-cols-2 gap-2 border-t pt-3">
                   <Button variant="outline" className="text-sm" onClick={openEdit}>
-                    <Pencil size={16} aria-hidden /> Edit details
+                    <Pencil size={16} aria-hidden /> Edit booking
                   </Button>
                   <Button variant="outline" className="text-sm text-destructive" onClick={() => setAction('cancel')}>
                     <Ban size={16} aria-hidden /> Cancel {b.isReservation ? 'reservation' : 'booking'}
@@ -181,9 +181,14 @@ export function BookingDetailsSheet({
             )}
 
             {fromHistory && (
-              <Button variant="secondary" className="w-full" onClick={reprintBill}>
-                <FileText size={18} aria-hidden /> Share or print bill
-              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="secondary" onClick={reprintBill}>
+                  <FileText size={18} aria-hidden /> Share or print
+                </Button>
+                <Button variant="outline" onClick={openEdit}>
+                  <Pencil size={16} aria-hidden /> Edit bill
+                </Button>
+              </div>
             )}
 
             <div className="overflow-hidden rounded-xl border bg-card">
@@ -291,20 +296,6 @@ export function BookingDetailsSheet({
           }
         >
           {busy ? 'Saving…' : `Add ${formatRupees(amount)}`}
-        </Button>
-      </Sheet>
-
-      <Sheet open={!!b && action === 'edit'} onClose={() => setAction(null)} title="Edit details">
-        <TextField label="Guest name" value={guestName} onChange={setGuestName} autoCapitalize="words" />
-        <TextField label="Mobile" value={mobile} onChange={setMobile} type="tel" inputMode="tel" />
-        <TextField label="Address" value={address} onChange={setAddress} multiline />
-        {error && <div className="text-sm text-destructive">{error}</div>}
-        <Button
-          className="min-h-[56px] w-full"
-          disabled={busy || !guestName.trim()}
-          onClick={() => b && void run(() => editGuestDetails(b.id, { guestName, mobile, address }), closeAll)}
-        >
-          {busy ? 'Saving…' : 'Save changes'}
         </Button>
       </Sheet>
 

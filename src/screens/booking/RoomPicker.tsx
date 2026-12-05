@@ -23,13 +23,17 @@ export function RoomPicker({
   days,
   selected,
   onToggle,
+  excludeId,
 }: {
   checkIn: string;
   days: number;
   selected: string[];
   onToggle: (roomNo: string) => void;
+  /** The booking being edited: its own rooms do not count as taken. */
+  excludeId?: string;
 }) {
-  const { rooms, bookings, roomStatus, holds, deviceId, rateModes } = useData();
+  const { rooms, bookings: allBookings, roomStatus, holds, deviceId, rateModes } = useData();
+  const bookings = useMemo(() => (excludeId ? allBookings.filter((b) => b.id !== excludeId) : allBookings), [allBookings, excludeId]);
   const rateOf = useRateOf();
 
   // The same rule the desktop's room list uses.

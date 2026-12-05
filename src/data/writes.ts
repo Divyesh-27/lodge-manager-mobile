@@ -1,11 +1,11 @@
 import type { AdvancePayment, BookingRateSnapshot, ExtraCharge } from '@/types';
-import type { checkoutColumns } from '@/billing/bill';
+import { checkoutColumns, computeBill, defaultBillOptions } from '@/billing/bill';
 import { buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { snapshotWithOverrides } from '@/screens/booking/rates';
 import { findFirstConflictDate } from '@/utils/roomDayStatus';
 import { advanceReceiptId, nextBillNumber } from './billNumber';
 import type { BookingRow } from './cloudRows';
-import { bookingToRow, type MobileBooking } from './mappers';
+import { bookingToRow, historyFromRow, type MobileBooking } from './mappers';
 import { setRoomsCleaning } from './roomStatusWrites';
 import { useData } from './store';
 import { cachedRow, commitRow, toLocalInput, writeContext, type WriteContext } from './writeCore';
@@ -237,6 +237,112 @@ export async function editGuestDetails(
       other_persons: fields.otherPersons ?? row.other_persons,
       discount_note: fields.discountNote ?? row.discount_note,
     }),
+    now,
+  );
+}
+
+export interface BookingEdit {
+  guestName: string;
+  mobile: string;
+  address: string;
+  persons: string;
+  otherPersons: string;
+  age: string;
+  occupation: string;
+  identityProofType: string;
+  carNo: string;
+  carModel: string;
+  coming: string;
+  going: string;
+  customerGstin: string;
+  /** Local "YYYY-MM-DDTHH:mm". */
+  checkIn: string;
+  days: number;
+  roomNos: string[];
+  rateModeId?: string;
+  /** roomNo -> per-night rate typed at the desk. */
+  rateOverrides?: Record<string, number>;
+  /** The booking's advances as edited; an amount of 0 removes one. */
+  advancePayments: AdvancePayment[];
+  payMode: string;
+  extras: ExtraCharge[];
+  discount: number;
+  discountReason: string;
+  discountNote: string;
+  showDiscountOnInvoice: boolean;
+  /** Checked-out bills only: local "YYYY-MM-DDTHH:mm" of the checkout. */
+  checkoutAt?: string;
+}
+
+/**
+ * Edits every field of a booking, in any state (the owner's rule, 5 Dec 2026):
+ * a reservation, a checked-in guest or a checked-out bill. A changed room or
+ * date is re-checked against the other bookings. For a checked-out bill the
+ * totals and GST are recomputed exactly as at checkout.
+ */
+export async function updateBooking(id: string, edit: BookingEdit, now: Date = new Date()): Promise<void> {
+  const { bookings, rooms, invoiceSettings, bookingRateSnapshots } = useData.getState();
+  if (!edit.guestName.trim()) throw new Error('Please enter the guest name.');
+  if (edit.roomNos.length === 0) throw new Error('Select at least one room.');
+  if (!(edit.days >= 1)) throw new Error('A stay is at least one night.');
+  const snapshot = snapshotForNewBooking(edit.roomNos, edit.rateModeId, edit.rateOverrides);
+  const advances = edit.advancePayments.filter((p) => p.amount !== 0);
+  await patch(
+    id,
+    (row) => {
+      const completed = row.status === 'COMPLETED';
+      if (!completed) {
+        const others = bookings.filter((b) => b.id !== id);
+        for (const roomNo of edit.roomNos) {
+          const clash = findFirstConflictDate(roomNo, edit.checkIn, edit.days, others);
+          if (clash) throw new Error(`Room ${roomNo} is booked by someone else on ${clash}.`);
+        }
+      }
+      let next: BookingRow = {
+        ...row,
+        guest_name: edit.guestName.trim(),
+        mobile: edit.mobile.trim(),
+        address: edit.address,
+        persons: edit.persons,
+        other_persons: edit.otherPersons,
+        age: edit.age,
+        occupation: edit.occupation,
+        identity_proof_type: edit.identityProofType,
+        car_no: edit.carNo,
+        car_model: edit.carModel,
+        coming_from: edit.coming,
+        going_to: edit.going,
+        customer_gstin: edit.customerGstin.trim().toUpperCase() || null,
+        check_in: edit.checkIn,
+        days: edit.days,
+        room_nos: edit.roomNos,
+        room_rates: snapshot.rates,
+        rate_mode: snapshot.modeId,
+        rate_mode_name: snapshot.modeName,
+        advance_payments: advances,
+        advance_total: advances.reduce((s, p) => s + p.amount, 0),
+        pay_mode: edit.payMode,
+        extras: edit.extras,
+        discount: edit.discount,
+        discount_reason: edit.discountReason,
+        discount_note: edit.discountNote,
+        show_discount_on_invoice: edit.showDiscountOnInvoice,
+      };
+      if (completed) {
+        const record = historyFromRow(next);
+        const opts = {
+          ...defaultBillOptions(record, invoiceSettings, toLocalInput(now)),
+          checkInTime: edit.checkIn,
+          checkOutTime: edit.checkoutAt || toLocalInput(new Date(row.check_out ?? now.toISOString())),
+          days: edit.days,
+          showDiscountOnInvoice: edit.showDiscountOnInvoice,
+          discountReason: edit.discountReason,
+        };
+        const t = computeBill(record, opts, { rooms, invoiceSettings, bookingRateSnapshots: { ...bookingRateSnapshots, [id]: snapshot } });
+        next = { ...next, ...checkoutColumns(opts, t, now) };
+      }
+      return next;
+    },
     now,
   );
 }

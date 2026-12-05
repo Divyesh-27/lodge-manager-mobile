@@ -297,6 +297,56 @@ describe('the local write itself', () => {
     await expect(checkoutBooking(reservation.id, cols)).rejects.toThrow(/Only a checked-in booking/);
   });
 
+  it('a full edit changes every field of a reservation, and a checked-out bill is recalculated', async () => {
+    await use(a);
+    const { updateBooking, checkoutBooking } = await import('@/data/writes');
+    const saved = await createBooking(booking({ discount: 0, advance: 1500 }));
+    const base = {
+      guestName: 'Asha Patil',
+      mobile: '9876543210',
+      address: '',
+      persons: '',
+      otherPersons: '',
+      age: '',
+      occupation: '',
+      identityProofType: '',
+      carNo: '',
+      carModel: '',
+      coming: '',
+      going: '',
+      customerGstin: '',
+      checkIn: '2026-11-20T12:00',
+      days: 2,
+      roomNos: ['102'],
+      rateOverrides: { '102': 1800 },
+      advancePayments: saved.advancePayments,
+      payMode: 'Cash',
+      extras: [],
+      discount: 200,
+      discountReason: 'Normal Discount',
+      discountNote: '',
+      showDiscountOnInvoice: true,
+    };
+    await updateBooking(saved.id, base);
+    let [row] = (await loadTable<BookingRow>(a.db, 'bookings')).filter((r) => r.id === saved.id);
+    expect(row).toMatchObject({ status: 'RESERVED', room_nos: ['102'], days: 2, discount: 200, show_discount_on_invoice: true, advance_total: 1500, rate_mode: 'custom' });
+    expect(row.room_rates).toEqual({ '102': 1800 });
+
+    // Check in, check out, then fix the discount on the past bill.
+    const { convertToCheckIn } = await import('@/data/writes');
+    await convertToCheckIn(saved.id);
+    await checkoutBooking(saved.id, {
+      status: 'COMPLETED', check_in: '2026-11-20T06:30:00.000Z', check_out: '2026-11-22T05:30:00.000Z', days: 2,
+      final_amount: 3000, total_paid: 3000, enable_gst_invoice: false, show_discount_on_invoice: true,
+      discount_reason: 'Normal Discount', gst_rate: 0, cgst_amount: 0, sgst_amount: 0, total_gst: 0, grand_total_with_gst: 3000,
+    });
+    useData.setState({ invoiceSettings: { ...useData.getState().invoiceSettings, gst_enabled: false } });
+    await updateBooking(saved.id, { ...base, checkIn: '2026-11-20T12:00', discount: 500, checkoutAt: '2026-11-22T11:00' });
+    [row] = (await loadTable<BookingRow>(a.db, 'bookings')).filter((r) => r.id === saved.id);
+    // 1800 x 2 nights - 500 discount, no GST.
+    expect(row).toMatchObject({ status: 'COMPLETED', discount: 500, final_amount: 3100, total_paid: 3100, days: 2 });
+  });
+
   it('a cancel needs a reason', async () => {
     await use(a);
     const saved = await createBooking(booking());

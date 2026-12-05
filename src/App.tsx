@@ -5,6 +5,7 @@ import { useAuth } from '@/auth/useAuth';
 import { resetData, useData } from '@/data/store';
 import { handleBack } from '@/lib/backStack';
 import { BookingForm, type BookingPrefill } from '@/screens/booking/BookingForm';
+import { useEditBooking } from '@/data/editBooking';
 import { BookingsScreen } from '@/screens/BookingsScreen';
 import { CalendarScreen } from '@/screens/CalendarScreen';
 import { DashboardScreen } from '@/screens/DashboardScreen';
@@ -46,6 +47,8 @@ export default function App() {
     setTab('rooms');
   };
   const [newBooking, setNewBooking] = useState<BookingPrefill | null>(null);
+  const editingBooking = useEditBooking((s) => s.editing);
+  const closeEdit = useEditBooking((s) => s.close);
   const [saved, setSaved] = useState<string | null>(null);
   // A just-saved booking whose advance receipt is being offered (never printed by itself).
   const [receiptFor, setReceiptFor] = useState<MobileBooking | null>(null);
@@ -198,6 +201,18 @@ export default function App() {
             setNewBooking(null);
             setSaved(message);
             if (booking.advancePayments.length > 0) setReceiptFor(booking);
+          }}
+        />
+      )}
+      {editingBooking && (
+        <BookingForm
+          key={editingBooking.id}
+          prefill={{ roomNos: editingBooking.roomNos, date: editingBooking.checkIn.slice(0, 10), isReservation: !!editingBooking.isReservation }}
+          editing={editingBooking}
+          onClose={closeEdit}
+          onSaved={(message) => {
+            closeEdit();
+            setSaved(message);
           }}
         />
       )}

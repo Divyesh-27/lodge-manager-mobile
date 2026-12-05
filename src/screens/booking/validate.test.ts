@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bookingFromRow } from '@/data/mappers';
 import { desktopRow } from '@/data/testFixtures';
-import { acToNonAcDiscount, allProblems, duplicateMobileWarning, emptyForm, stepProblems } from './validate';
+import { acToNonAcDiscount, allProblems, duplicateMobileWarning, emptyForm, missingAtCheckIn, stepProblems } from './validate';
 
 const form = (p: Partial<ReturnType<typeof emptyForm>> = {}) => ({
   ...emptyForm('2026-11-20T12:00', true),
@@ -36,9 +36,9 @@ describe('stepProblems: stay', () => {
 });
 
 describe('stepProblems: guest and money', () => {
-  it('requires name, mobile, address and persons', () => {
+  it('requires only name and mobile; address and persons are optional', () => {
     const problems = stepProblems('guest', form({ guestName: '  ', mobile: '', address: '', persons: '' }), ['101'], []);
-    expect(problems.map((p) => p.field)).toEqual(['guestName', 'mobile', 'address', 'persons']);
+    expect(problems.map((p) => p.field)).toEqual(['guestName', 'mobile']);
   });
   it('refuses negative money and an unnamed extra charge', () => {
     const problems = stepProblems('money', form({ advance: -1, discount: -5, extraAmt: 300, extraNote: '' }), ['101'], []);
@@ -73,5 +73,12 @@ describe('acToNonAcDiscount', () => {
   });
   it('falls back to the desktop defaults when none are configured', () => {
     expect(acToNonAcDiscount(['101'], () => 3500, [])).toEqual({ ok: true, discount: 1000 });
+  });
+});
+
+describe('missingAtCheckIn', () => {
+  it('lists empty address and ID proof', () => {
+    expect(missingAtCheckIn({ address: ' ', identityProofType: '' })).toEqual(['address', 'ID proof']);
+    expect(missingAtCheckIn({ address: 'Nanded', identityProofType: 'Aadhaar Card' })).toEqual([]);
   });
 });
