@@ -20,7 +20,7 @@ import {
   bookingFromRow,
   historyFromRow,
   invoiceSettingsFromRow,
-  isCancelledRow, isHistoryRow,
+  isCancelledRow, isDeletedRow, isHistoryRow,
   roomFromRow,
   snapshotFromRow,
   type MobileBooking,
@@ -46,6 +46,8 @@ export interface DerivedData {
   history: MobileHistoryRecord[];
   /** Newest cancellation first. Restorable from History. */
   cancelled: MobileBooking[];
+  /** Bills in the 30-day Deleted bin, newest first. Restorable from History. */
+  deleted: (MobileHistoryRecord & { deletedAt: string })[];
   roomStatus: Record<string, string | undefined>;
   invoiceSettings: InvoiceSettings;
   customCategories: string[];
@@ -89,10 +91,12 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
   const bookings: MobileBooking[] = [];
   const history: MobileHistoryRecord[] = [];
   const cancelled: MobileBooking[] = [];
+  const deleted: (MobileHistoryRecord & { deletedAt: string })[] = [];
   const bookingRateSnapshots: Record<string, BookingRateSnapshot> = {};
   for (const row of rows.bookings ?? []) {
     if (isHistoryRow(row)) history.push(historyFromRow(row));
     else if (isCancelledRow(row)) cancelled.push(bookingFromRow(row));
+    else if (isDeletedRow(row)) deleted.push({ ...historyFromRow(row), deletedAt: row.deleted_at ?? row.updated_at ?? '' });
     else bookings.push(bookingFromRow(row));
     const snap = snapshotFromRow(row);
     if (snap) bookingRateSnapshots[row.id] = snap;
@@ -100,6 +104,7 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
   bookings.sort((a, b) => a.checkIn.localeCompare(b.checkIn));
   history.sort((a, b) => b.checkoutDate.localeCompare(a.checkoutDate));
   cancelled.sort((a, b) => (b.cancelledAt ?? '').localeCompare(a.cancelledAt ?? ''));
+  deleted.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
 
   const settingsRow = (rows.invoice_settings ?? []).find((r) => r.id === 'default-settings') ?? rows.invoice_settings?.[0];
   const invoiceSettings = invoiceSettingsFromRow(settingsRow);
@@ -134,6 +139,7 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     bookings,
     history,
     cancelled,
+    deleted,
     roomStatus,
     invoiceSettings,
     customCategories,

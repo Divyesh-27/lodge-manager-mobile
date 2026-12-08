@@ -94,6 +94,8 @@ export function historyFromRow(row: BookingRow): MobileHistoryRecord {
 export const isHistoryRow = (row: BookingRow): boolean => row.status === 'COMPLETED';
 /** Cancelled on a phone or by the cloud's 7-day rule. Not active, not a bill. */
 export const isCancelledRow = (row: BookingRow): boolean => row.status === 'CANCELLED';
+/** A bill in the 30-day Deleted bin. */
+export const isDeletedRow = (row: BookingRow): boolean => row.status === 'DELETED';
 
 /** Locked per-night rates of a booking, when the desktop has filled them (contract 2.2). */
 export function snapshotFromRow(row: BookingRow): BookingRateSnapshot | null {

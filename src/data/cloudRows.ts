@@ -12,7 +12,7 @@ export interface Bookkeeping {
   source?: string | null;
 }
 
-export type BookingStatus = 'RESERVED' | 'CHECKED_IN' | 'COMPLETED' | 'CANCELLED';
+export type BookingStatus = 'RESERVED' | 'CHECKED_IN' | 'COMPLETED' | 'CANCELLED' | 'DELETED';
 
 export interface BookingRow extends Bookkeeping {
   id: string;
@@ -64,6 +64,8 @@ export interface BookingRow extends Bookkeeping {
   id_pending?: boolean | null; // contract 2.1
   id_photo_uploaded_at?: string | null;
   cancelled_at?: string | null;
+  /** Set when a bill is moved to the 30-day Deleted bin. */
+  deleted_at?: string | null;
   cancel_reason?: string | null;
   created_by?: string | null;
 }

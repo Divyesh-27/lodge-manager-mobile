@@ -347,6 +347,26 @@ describe('the local write itself', () => {
     expect(row).toMatchObject({ status: 'COMPLETED', discount: 500, final_amount: 3100, total_paid: 3100, days: 2 });
   });
 
+  it('a checked-out bill can be deleted to the bin and restored', async () => {
+    await use(a);
+    const { deleteBill, restoreDeletedBill, convertToCheckIn, checkoutBooking } = await import('@/data/writes');
+    const saved = await createBooking(booking());
+    await convertToCheckIn(saved.id);
+    await expect(deleteBill(saved.id)).rejects.toThrow(/checked-out/);
+    await checkoutBooking(saved.id, {
+      status: 'COMPLETED', check_in: '2026-11-20T06:30:00.000Z', check_out: '2026-11-21T05:30:00.000Z', days: 1,
+      final_amount: 1500, total_paid: 1500, enable_gst_invoice: false, show_discount_on_invoice: true,
+      discount_reason: 'Normal Discount', gst_rate: 0, cgst_amount: 0, sgst_amount: 0, total_gst: 0, grand_total_with_gst: 1500,
+    });
+    await deleteBill(saved.id);
+    await sendOutbox(a.db, a.id, cloud.deps());
+    expect(cloud.bookings.get(saved.id)).toMatchObject({ status: 'DELETED' });
+    expect(cloud.bookings.get(saved.id)?.deleted_at).toBeTruthy();
+    await restoreDeletedBill(saved.id);
+    await sendOutbox(a.db, a.id, cloud.deps());
+    expect(cloud.bookings.get(saved.id)).toMatchObject({ status: 'COMPLETED', deleted_at: null });
+  });
+
   it('a cancel needs a reason', async () => {
     await use(a);
     const saved = await createBooking(booking());

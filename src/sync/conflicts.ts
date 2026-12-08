@@ -30,7 +30,8 @@ export interface QueuedBooking {
 
 /** Rows that block a room on a day: active bookings and reservations, not checked-out stays. */
 export function blockingRows(rows: BookingRow[], exceptId: string): BookingRow[] {
-  return rows.filter((r) => r.id !== exceptId && r.status !== 'COMPLETED' && !r.cancelled_at);
+  // Only live stays hold a room: not checked-out, cancelled or deleted bills.
+  return rows.filter((r) => r.id !== exceptId && (r.status == null || r.status === 'RESERVED' || r.status === 'CHECKED_IN') && !r.cancelled_at);
 }
 
 /** The first night of this stay on which one of its rooms is already taken. */

@@ -241,6 +241,30 @@ export async function editGuestDetails(
   );
 }
 
+/** Moves a checked-out bill to the 30-day Deleted bin, on every device. */
+export async function deleteBill(id: string, now: Date = new Date()): Promise<void> {
+  await patch(
+    id,
+    (row) => {
+      if (row.status !== 'COMPLETED') throw new Error('Only a checked-out bill can be deleted here.');
+      return { ...row, status: 'DELETED', deleted_at: now.toISOString() };
+    },
+    now,
+  );
+}
+
+/** Brings a bill back from the Deleted bin into History. */
+export async function restoreDeletedBill(id: string, now: Date = new Date()): Promise<void> {
+  await patch(
+    id,
+    (row) => {
+      if (row.status !== 'DELETED') throw new Error('That bill is not in the Deleted bin.');
+      return { ...row, status: 'COMPLETED', deleted_at: null };
+    },
+    now,
+  );
+}
+
 export interface BookingEdit {
   guestName: string;
   mobile: string;

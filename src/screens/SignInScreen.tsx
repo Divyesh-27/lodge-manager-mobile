@@ -25,7 +25,7 @@ export function SignInScreen() {
     <div className="pt-safe pb-safe flex h-full flex-col items-center justify-center overflow-y-auto px-6">
       <div className="screen-in w-full max-w-sm">
       <div className="mb-8 flex flex-col items-center text-center">
-        <img src={logo} alt="" className="mb-4 h-20 w-20 rounded-2xl shadow-lg" />
+        <img src={logo} alt="" className="mb-4 h-36 w-36 rounded-full shadow-lg" />
         <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">Lodge Manager</div>
         <h1 className="mt-2 text-3xl font-bold">Hotel Mauli</h1>
         <p className="mt-2 text-sm text-muted-foreground">Sign in with the lodge account: the same email and password as the desktop.</p>
