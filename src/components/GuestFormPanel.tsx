@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ClipboardList, LogIn, Send, X } from 'lucide-react';
 import type { MobileBooking } from '@/data/mappers';
 import { useData } from '@/data/store';
@@ -9,6 +10,7 @@ import {
   formLink,
   formMessage,
   formStatusText,
+  formsForBooking,
   newFormToken,
   type GuestFormRow,
 } from '@/data/guestForm';
@@ -35,7 +37,7 @@ export function GuestFormPanel({
   onCheckedIn: () => void;
 }) {
   const hotelName = useData((s) => s.invoiceSettings.hotel_name ?? '');
-  const [form, setForm] = useState<GuestFormRow | null>(null);
+  const [forms, setForms] = useState<GuestFormRow[]>([]);
   const [photos, setPhotos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,8 +45,7 @@ export function GuestFormPanel({
 
   const load = useCallback(async () => {
     try {
-      const rows = await cloud.fetchGuestForms([booking.id]);
-      setForm(rows[0] ?? null);
+      setForms(await cloud.fetchGuestForms([booking.id]));
     } catch {
       /* offline: the panel still offers to send */
     }
@@ -53,7 +54,7 @@ export function GuestFormPanel({
   useEffect(() => {
     void load();
     const stop = cloud.watchGuestForms((row) => {
-      if (row.booking_id === booking.id) setForm((cur) => (!cur || row.created_at >= cur.created_at ? row : cur));
+      if (row.booking_id === booking.id) setForms((cur) => [row, ...cur.filter((f) => f.id !== row.id)]);
     });
     const t = setInterval(() => setTick((n) => n + 1), 5000);
     return () => {
@@ -62,8 +63,12 @@ export function GuestFormPanel({
     };
   }, [booking.id, load]);
 
-  // Short-lived links to the guest's ID photos, once the form is filled.
-  const photoKey = form?.status === 'submitted' ? form.photo_paths.join('|') : '';
+  const { filled, link: form } = formsForBooking(forms, booking.id);
+  const upsert = (row: GuestFormRow) => setForms((cur) => [row, ...cur.filter((f) => f.id !== row.id)]);
+
+  // Short-lived links to the guest's ID photos, while the cloud still has them
+  // (the lodge PC keeps them and removes the cloud copy after checkout).
+  const photoKey = filled && !filled.photos_archived_at ? filled.photo_paths.join('|') : '';
   useEffect(() => {
     if (!photoKey) return setPhotos([]);
     let gone = false;
@@ -101,7 +106,7 @@ export function GuestFormPanel({
         prefill: { guest_name: booking.guestName ?? '', mobile: booking.mobile ?? '' },
         device: deviceId,
       });
-      setForm(created);
+      upsert(created);
       const text = formMessage(booking.guestName ?? '', hotelName, formLink(token));
       const phone = whatsAppNumber(booking.mobile);
       if (phone) await sendTextOnWhatsApp(phone, text);
@@ -113,57 +118,73 @@ export function GuestFormPanel({
     run(async () => {
       const { deviceId } = await getLocalDb();
       await cloud.setGuestFormStatus(form.id, 'revoked', deviceId);
-      setForm({ ...form, status: 'revoked' });
+      upsert({ ...form, status: 'revoked' });
     });
 
   const apply = (checkIn: boolean) =>
-    form?.data &&
+    filled?.data &&
     run(async () => {
-      const data = form.data!;
+      const data = filled.data!;
       if (checkIn) {
         const merged = { ...booking, address: data.address || booking.address, identityProofType: data.identity_proof_type || booking.identityProofType };
         if (!window.confirm(`Check in ${data.guest_name || booking.guestName} now?`)) return;
         if (!confirmMissingDetails(merged)) return;
       }
-      await applyGuestForm(booking.id, form.id, data, checkIn);
+      await applyGuestForm(booking.id, filled.id, data, checkIn);
       const { deviceId } = await getLocalDb();
-      await cloud.setGuestFormStatus(form.id, 'applied', deviceId).catch(() => undefined);
-      setForm({ ...form, status: 'applied' });
+      await cloud.setGuestFormStatus(filled.id, 'applied', deviceId).catch(() => undefined);
+      upsert({ ...filled, status: 'applied', applied_at: new Date().toISOString() });
       if (checkIn) onCheckedIn();
     });
 
-  const answers = formAnswers(form?.data ?? null);
+  const answers = formAnswers(filled?.data ?? null);
   const live = !!form && formIsLive(form);
-  const submitted = form?.status === 'submitted';
+  const submitted = filled?.status === 'submitted';
+  const [showAnswers, setShowAnswers] = useState(false);
+  const [zoom, setZoom] = useState<string | null>(null);
 
   return (
     <div className="space-y-3 rounded-xl border bg-card p-4">
       <div className="flex items-center gap-2 text-sm font-semibold">
         <ClipboardList size={18} className="text-accent" aria-hidden /> Guest form
-        {form && <span className="ml-auto text-xs font-normal text-muted-foreground">{formStatusText(form)}</span>}
+        {(filled ?? form) && <span className="ml-auto text-xs font-normal text-muted-foreground">{formStatusText(live && form ? form : (filled ?? form)!)}</span>}
       </div>
 
-      {submitted && (
-        <div className="screen-in space-y-3">
-          <div className="overflow-hidden rounded-lg border">
-            {answers.map((a) => (
-              <div key={a.key} className="flex gap-3 border-t px-3 py-2 text-sm first:border-t-0">
-                <span className="w-28 shrink-0 text-muted-foreground">{a.label}</span>
-                <span className="min-w-0 flex-1 break-words font-medium">{a.value}</span>
-              </div>
-            ))}
-          </div>
-          {form.photo_paths.length > 0 && (
-            <div className="grid grid-cols-2 gap-2">
-              {photos.length === 0 && <p className="col-span-2 text-sm text-muted-foreground">Loading ID photo…</p>}
-              {photos.map((u) => (
-                <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border">
-                  <img src={u} alt="Guest ID" className="aspect-[4/3] w-full object-cover" />
-                </a>
-              ))}
-              <p className="col-span-2 text-xs text-muted-foreground">The lodge PC saves the ID photo and removes it from the cloud.</p>
+      {filled && (submitted || showAnswers) && (
+        <div className="screen-in overflow-hidden rounded-lg border">
+          {answers.map((a) => (
+            <div key={a.key} className="flex gap-3 border-t px-3 py-2 text-sm first:border-t-0">
+              <span className="w-28 shrink-0 text-muted-foreground">{a.label}</span>
+              <span className="min-w-0 flex-1 break-words font-medium">{a.value}</span>
             </div>
+          ))}
+        </div>
+      )}
+      {filled && !submitted && (
+        <button type="button" className="text-sm font-semibold text-accent" onClick={() => setShowAnswers((v) => !v)}>
+          {showAnswers ? 'Hide the guest\'s answers' : 'Show the guest\'s answers'}
+        </button>
+      )}
+
+      {filled && filled.photo_paths.length > 0 && (
+        <div className="grid grid-cols-2 gap-2">
+          {filled.photos_archived_at ? (
+            <p className="col-span-2 text-sm text-muted-foreground">ID photo saved on the lodge PC.</p>
+          ) : (
+            <>
+              {photos.length === 0 && <p className="col-span-2 text-sm text-muted-foreground">Loading ID photo…</p>}
+              {photos.map((u, i) => (
+                <button key={u} type="button" onClick={() => setZoom(u)} className="block overflow-hidden rounded-lg border">
+                  <img src={u} alt={i === 0 ? 'ID front' : 'ID back'} className="aspect-[4/3] w-full object-cover" />
+                </button>
+              ))}
+            </>
           )}
+        </div>
+      )}
+
+      {submitted && (
+        <div className="space-y-2">
           {booking.isReservation && (
             <Button className="min-h-[52px] w-full" disabled={busy || !canCheckIn} onClick={() => void apply(true)}>
               <LogIn size={18} aria-hidden /> Apply details & check in
@@ -178,7 +199,7 @@ export function GuestFormPanel({
       {!submitted && (
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => void send()}>
-            <Send size={16} aria-hidden /> {busy ? 'Sending…' : form && form.status !== 'applied' ? 'Send a new link' : 'Send form to guest'}
+            <Send size={16} aria-hidden /> {busy ? 'Sending…' : filled ? 'Send the form again' : form ? 'Send a new link' : 'Send form to guest'}
           </Button>
           {live && (
             <Button variant="outline" disabled={busy} onClick={() => void cancelLink()} aria-label="Cancel the link">
@@ -191,6 +212,18 @@ export function GuestFormPanel({
         <p className="text-xs text-muted-foreground">The guest fills in their details and ID photo on their own phone. Works for 5 minutes after opening, 30 once they start typing.</p>
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
+      {zoom &&
+        createPortal(
+        <button
+          type="button"
+          aria-label="Close the photo"
+          onClick={() => setZoom(null)}
+          className="screen-in fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-3"
+        >
+          <img src={zoom} alt="Guest ID" className="max-h-full max-w-full rounded-lg object-contain" />
+        </button>,
+          document.body,
+        )}
     </div>
   );
 }

@@ -100,6 +100,18 @@ export function latestForm(forms: GuestFormRow[], bookingId: string): GuestFormR
   return best;
 }
 
+/**
+ * What a booking's Guest form box shows: the newest form the guest filled
+ * (even if a newer link was sent later), and the newest link still open.
+ */
+export function formsForBooking(forms: GuestFormRow[], bookingId: string): { filled: GuestFormRow | null; link: GuestFormRow | null } {
+  const mine = forms.filter((f) => f.booking_id === bookingId).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  return {
+    filled: mine.find((f) => f.status === 'submitted' || f.status === 'applied') ?? null,
+    link: mine[0] ?? null,
+  };
+}
+
 const FIELD_MAP: [keyof GuestFormData, keyof BookingRow][] = [
   ['guest_name', 'guest_name'],
   ['mobile', 'mobile'],

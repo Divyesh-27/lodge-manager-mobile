@@ -8,6 +8,7 @@ import {
   formLink,
   formMessage,
   formStatusText,
+  formsForBooking,
   latestForm,
   newFormToken,
   type GuestFormRow,
@@ -79,6 +80,17 @@ describe('guest form timing', () => {
     const other = form({ id: 'c', booking_id: 'x', created_at: '2026-12-08T12:00:00.000Z' });
     expect(latestForm([a, b, other], 'b1')?.id).toBe('b');
     expect(latestForm([other], 'b1')).toBeNull();
+  });
+});
+
+describe('forms of a booking', () => {
+  it('keeps showing the filled form when a newer link was sent', () => {
+    const filled = form({ id: 'f', status: 'applied', created_at: '2026-12-08T10:00:00.000Z' });
+    const newer = form({ id: 'n', status: 'revoked', created_at: '2026-12-08T11:00:00.000Z' });
+    const r = formsForBooking([newer, filled], 'b1');
+    expect(r.filled?.id).toBe('f');
+    expect(r.link?.id).toBe('n');
+    expect(formsForBooking([], 'b1')).toEqual({ filled: null, link: null });
   });
 });
 

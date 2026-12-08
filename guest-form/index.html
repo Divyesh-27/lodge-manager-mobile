@@ -48,6 +48,15 @@
   .shot .x { position: absolute; top: 6px; right: 6px; z-index: 2; background: rgba(15,23,42,.7); color: #fff; border: 0;
     border-radius: 99px; width: 28px; height: 28px; font-size: 16px; display: none; }
   .shot.has .x { display: block; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { font: inherit; font-size: 14px; padding: 9px 16px; border-radius: 99px; border: 1.5px solid var(--line);
+    background: #fff; color: var(--ink); transition: all .15s; }
+  .chips button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .slot .shot { cursor: default; }
+  .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .pick .btn { position: relative; display: block; margin: 0; text-align: center; font-size: 12.5px; font-weight: 600; padding: 9px 4px;
+    border-radius: 10px; background: #eef2f6; color: var(--brand); overflow: hidden; }
+  .pick .btn input { position: absolute; inset: 0; opacity: 0; }
   .note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
   button.go { width: 100%; border: 0; border-radius: 14px; padding: 15px; font: 600 16px system-ui, sans-serif; color: #fff;
     background: var(--brand); box-shadow: 0 8px 20px rgba(27,37,46,.25); transition: transform .12s, opacity .2s; }
@@ -107,13 +116,21 @@
       </div>
       <label for="other_persons">Names of others staying</label>
       <input id="other_persons" name="other_persons" maxlength="120" />
-      <label for="occupation">Occupation</label>
-      <input id="occupation" name="occupation" maxlength="120" />
+      <label>Occupation</label>
+      <div class="chips" id="occChips">
+        <button type="button" data-v="Business">Business</button><button type="button" data-v="Job">Job</button>
+        <button type="button" data-v="Service">Service</button><button type="button" data-v="Other">Other</button>
+      </div>
+      <input id="occupation" name="occupation" maxlength="120" class="hidden" placeholder="Your occupation" style="margin-top:8px" />
       <div class="row">
         <div><label for="coming_from">Coming from</label><input id="coming_from" name="coming_from" maxlength="120" /></div>
         <div><label for="going_to">Going to</label><input id="going_to" name="going_to" maxlength="120" /></div>
       </div>
-      <div class="row">
+      <label>Coming by your own vehicle?</label>
+      <div class="chips" id="carChips">
+        <button type="button" data-v="no" class="on">No</button><button type="button" data-v="yes">Yes</button>
+      </div>
+      <div class="row hidden" id="carRow">
         <div><label for="car_no">Vehicle no.</label><input id="car_no" name="car_no" maxlength="20" autocapitalize="characters" /></div>
         <div><label for="car_model">Vehicle model</label><input id="car_model" name="car_model" maxlength="60" /></div>
       </div>
@@ -131,8 +148,20 @@
       </select>
       <label>Photo of your ID</label>
       <div class="photos">
-        <div class="shot" data-i="0"><span>📷<br />Front</span><button type="button" class="x" aria-label="Remove">×</button><input type="file" accept="image/*" /></div>
-        <div class="shot" data-i="1"><span>📷<br />Back</span><button type="button" class="x" aria-label="Remove">×</button><input type="file" accept="image/*" /></div>
+        <div class="slot" data-i="0">
+          <div class="shot"><span>Front side</span><button type="button" class="x" aria-label="Remove">×</button></div>
+          <div class="pick">
+            <label class="btn">📷 Camera<input type="file" accept="image/*" capture="environment" /></label>
+            <label class="btn">🖼️ Gallery<input type="file" accept="image/*" /></label>
+          </div>
+        </div>
+        <div class="slot" data-i="1">
+          <div class="shot"><span>Back side</span><button type="button" class="x" aria-label="Remove">×</button></div>
+          <div class="pick">
+            <label class="btn">📷 Camera<input type="file" accept="image/*" capture="environment" /></label>
+            <label class="btn">🖼️ Gallery<input type="file" accept="image/*" /></label>
+          </div>
+        </div>
       </div>
       <p class="note">Please don't type your Aadhaar number anywhere. Only the photo is kept, on the hotel's own computer, and it is removed from the internet once received.</p>
     </div>
@@ -235,25 +264,47 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
-  document.querySelectorAll('.shot').forEach((shot) => {
-    const i = Number(shot.dataset.i);
-    const input = shot.querySelector('input');
-    input.addEventListener('change', async () => {
-      const file = input.files?.[0]; if (!file) return;
-      touch();
-      try {
-        const blob = await compress(file);
-        photos[i] = blob;
-        shot.querySelector('img')?.remove();
-        const img = document.createElement('img'); img.alt = ''; img.src = URL.createObjectURL(blob);
-        shot.prepend(img); shot.classList.add('has');
-      } catch { $('err').textContent = 'That photo could not be read. Please try another.'; }
-      input.value = '';
+  document.querySelectorAll('.slot').forEach((slot) => {
+    const i = Number(slot.dataset.i);
+    const shot = slot.querySelector('.shot');
+    slot.querySelectorAll('input[type=file]').forEach((input) => {
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0]; if (!file) return;
+        touch();
+        try {
+          const blob = await compress(file);
+          photos[i] = blob;
+          shot.querySelector('img')?.remove();
+          const img = document.createElement('img'); img.alt = ''; img.src = URL.createObjectURL(blob);
+          shot.prepend(img); shot.classList.add('has');
+        } catch { $('err').textContent = 'That photo could not be read. Please try another.'; }
+        input.value = '';
+      });
     });
     shot.querySelector('.x').addEventListener('click', (e) => {
       e.stopPropagation(); photos[i] = null; shot.querySelector('img')?.remove(); shot.classList.remove('has');
     });
   });
+
+  // Occupation: Business / Job / Service, or Other with a typed answer.
+  const occ = $('occupation');
+  document.querySelectorAll('#occChips button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#occChips button').forEach((x) => x.classList.toggle('on', x === b));
+    const other = b.dataset.v === 'Other';
+    occ.classList.toggle('hidden', !other);
+    occ.value = other ? '' : b.dataset.v;
+    if (other) occ.focus();
+    touch();
+  }));
+
+  // Vehicle details only when the guest says they came by vehicle.
+  document.querySelectorAll('#carChips button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#carChips button').forEach((x) => x.classList.toggle('on', x === b));
+    const yes = b.dataset.v === 'yes';
+    $('carRow').classList.toggle('hidden', !yes);
+    if (!yes) { $('car_no').value = ''; $('car_model').value = ''; }
+    touch();
+  }));
 
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
