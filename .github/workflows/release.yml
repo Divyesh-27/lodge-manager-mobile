@@ -112,9 +112,14 @@ jobs:
         run: |
           V=${{ steps.v.outputs.version }}
           cp android/app/build/outputs/apk/debug/app-debug.apk "lodge-manager-$V.apk"
-          NOTES=$(git log -1 --format=%B)
-          gh release create "v$V" "lodge-manager-$V.apk" \
-            --title "Lodge Manager Mobile v$V" \
-            --notes "$NOTES" \
-            --target "$GITHUB_SHA"
           rm -f .env
+          # Just the tag and the APK: no notes.
+          gh release create "v$V" "lodge-manager-$V.apk" --title "v$V" --notes "" --target "$GITHUB_SHA"
+
+      # Older releases carried commit text as notes; blank them (runs every time, cheap).
+      - name: Blank old release notes
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.body // "") != "") | .id'); do
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq .tag_name)
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f body="" -f name="$tag" >/dev/null
+          done
