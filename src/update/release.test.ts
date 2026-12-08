@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, isNewer, isTrustedApkUrl, parseVersion, updateFromRelease, versionCode, type GithubRelease } from './release';
+import { formatBytes, isNewer, isTrustedApkUrl, parseVersion, pickMobileRelease, updateFromRelease, versionCode, type GithubRelease } from './release';
 
-const REPO = 'Divyesh-27/lodge-manager-mobile';
+const REPO = 'Divyesh-27/lodge-manager-releases';
 const dl = (tag: string, name: string) => `https://github.com/${REPO}/releases/download/${tag}/${name}`;
 const release = (p: Partial<GithubRelease> = {}): GithubRelease => ({
   tag_name: 'v1.2.0',
@@ -37,7 +37,7 @@ describe('isTrustedApkUrl', () => {
   it("accepts only https APKs from this repo's releases", () => {
     expect(isTrustedApkUrl(dl('v1.2.0', 'app.apk'), REPO)).toBe(true);
     expect(isTrustedApkUrl(dl('v1.2.0', 'app.apk').replace('https', 'http'), REPO)).toBe(false);
-    expect(isTrustedApkUrl(`https://github.com/someone-else/lodge-manager-mobile/releases/download/v1/app.apk`, REPO)).toBe(false);
+    expect(isTrustedApkUrl(`https://github.com/someone-else/lodge-manager-releases/releases/download/v1/app.apk`, REPO)).toBe(false);
     expect(isTrustedApkUrl(`https://evil.example/${REPO}/releases/download/v1/app.apk`, REPO)).toBe(false);
     expect(isTrustedApkUrl(dl('v1.2.0', 'notes.txt'), REPO)).toBe(false);
     expect(isTrustedApkUrl('not a url', REPO)).toBe(false);
@@ -80,5 +80,14 @@ describe('formatBytes', () => {
   it('reads like a phone shows sizes', () => {
     expect(formatBytes(15_850_881)).toBe('15.1 MB');
     expect(formatBytes(2048)).toBe('2 KB');
+  });
+});
+
+describe('pickMobileRelease', () => {
+  const r = (tag: string, p: Partial<GithubRelease> = {}): GithubRelease => ({ tag_name: tag, assets: [], ...p });
+  it('takes the newest mobile-v release and skips PC, draft and prerelease ones', () => {
+    expect(pickMobileRelease([r('v1.16.1'), r('mobile-v1.8.1'), r('mobile-v1.9.0', { draft: true }), r('mobile-v1.10.0'), r('mobile-v2.0.0', { prerelease: true })])?.tag_name).toBe('mobile-v1.10.0');
+    expect(pickMobileRelease([r('v1.16.1')])).toBeNull();
+    expect(parseVersion('mobile-v1.8.1')).toEqual([1, 8, 1]);
   });
 });

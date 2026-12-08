@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { create } from 'zustand';
-import { LATEST_RELEASE_URL, REPO, updateFromRelease, type AvailableUpdate, type GithubRelease } from './release';
+import { pickMobileRelease, RELEASES_URL, REPO, updateFromRelease, type AvailableUpdate, type GithubRelease } from './release';
 
 /**
  * Manual self-update: one check when the app starts, plus "Check for updates"
@@ -62,14 +62,18 @@ export async function checkForUpdate({ silent = false }: { silent?: boolean } = 
   const before = useUpdate.getState();
   set({ status: 'checking', error: null });
   try {
-    const res = await fetch(LATEST_RELEASE_URL, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
     if (res.status === 404) {
       set({ status: 'noReleases', update: null, lastCheckedAt: Date.now() });
       return;
     }
     if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting checks from this network. Try again in an hour.');
     if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
-    const release = (await res.json()) as GithubRelease;
+    const release = pickMobileRelease((await res.json()) as GithubRelease[]);
+    if (!release) {
+      set({ status: 'noReleases', update: null, lastCheckedAt: Date.now() });
+      return;
+    }
     const update = updateFromRelease(release, __APP_VERSION__);
     // A finished download of the same version stays ready to install.
     const keepReady = before.status === 'ready' && before.update?.version === update?.version;

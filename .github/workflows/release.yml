@@ -3,7 +3,12 @@
 #
 # To ship an update: bump "version" in package.json and push. That's it.
 #
-# Needs two repository secrets (Settings > Secrets and variables > Actions):
+# The APK is published to the public repo Divyesh-27/lodge-manager-releases as
+# "mobile-v<version>" (no notes), so this code repo can be private.
+#
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
+#   RELEASES_TOKEN          fine-grained token: Contents read/write (and Pages)
+#                           on lodge-manager-releases only
 #   ANDROID_DEBUG_KEYSTORE  base64 of the PC's %USERPROFILE%\.android\debug.keystore
 #                           (the key the installed app is signed with; a different
 #                           key makes Android refuse the update)
@@ -28,16 +33,21 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      RELEASES_REPO: Divyesh-27/lodge-manager-releases
     steps:
       - uses: actions/checkout@v4
 
       - name: Read version
         id: v
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret RELEASES_TOKEN is not set."
+            exit 1
+          fi
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
+          if gh release view "mobile-v$VERSION" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             echo "v$VERSION is already released; nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
@@ -107,14 +117,30 @@ jobs:
             exit 1
           fi
 
+      # Just the tag and the APK: no title text, no notes. --latest=false keeps
+      # the PC installer as the repo's "latest" release for the PC updater.
       - name: Publish release
         if: steps.v.outputs.skip != 'true'
         run: |
           V=${{ steps.v.outputs.version }}
-          cp android/app/build/outputs/apk/debug/app-debug.apk "lodge-manager-$V.apk"
-          NOTES=$(git log -1 --format=%B)
-          gh release create "v$V" "lodge-manager-$V.apk" \
-            --title "Lodge Manager Mobile v$V" \
-            --notes "$NOTES" \
-            --target "$GITHUB_SHA"
           rm -f .env
+          cp android/app/build/outputs/apk/debug/app-debug.apk "lodge-manager-$V.apk"
+          gh release create "mobile-v$V" "lodge-manager-$V.apk" \
+            --repo "$RELEASES_REPO" --title "mobile-v$V" --notes "" --latest=false
+
+      # Bridge for phones still on 1.8.0 or older, which look for updates in
+      # this repo. Only while this repo is public; also blanks old notes.
+      - name: Copy to this repo while it is public
+        if: steps.v.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=${{ steps.v.outputs.version }}
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" != "false" ]; then
+            echo "This repo is private; no bridge release needed."
+            exit 0
+          fi
+          gh release create "v$V" "lodge-manager-$V.apk" --title "v$V" --notes "" --target "$GITHUB_SHA"
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.body // "") != "") | .id'); do
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f body="" -f name="$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq .tag_name)" >/dev/null
+          done

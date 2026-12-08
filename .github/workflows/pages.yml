@@ -1,5 +1,8 @@
-# Publishes the guest registration form (guest-form/) to GitHub Pages:
-# https://divyesh-27.github.io/lodge-manager-mobile/
+# Publishes the guest registration form (guest-form/) to the public releases
+# repo, served by GitHub Pages at:
+#   https://divyesh-27.github.io/lodge-manager-releases/
+# so this code repo can be private. Needs secret RELEASES_TOKEN (Contents and
+# Pages read/write on lodge-manager-releases).
 name: Guest form page
 
 on:
@@ -10,24 +13,36 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: guest-form-page
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  publish:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      RELEASES_REPO: Divyesh-27/lodge-manager-releases
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: guest-form
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Push the form to the releases repo
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Secret RELEASES_TOKEN is not set."; exit 1; fi
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${RELEASES_REPO}.git" site 2>/dev/null || true
+          cd site
+          git checkout -B main
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r ../guest-form/. .
+          touch .nojekyll
+          git config user.name "Lodge Manager"
+          git config user.email "noreply@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Form unchanged."; else git commit -q -m "Guest form"; fi
+          git push -q origin main
+      - name: Turn on GitHub Pages (first run only)
+        run: |
+          if ! gh api "repos/$RELEASES_REPO/pages" >/dev/null 2>&1; then
+            gh api -X POST "repos/$RELEASES_REPO/pages" -f 'source[branch]=main' -f 'source[path]=/' >/dev/null \
+              || echo "::warning::Could not switch on Pages; turn it on in the releases repo's Settings > Pages (Deploy from a branch: main, / root)."
+          fi

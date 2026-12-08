@@ -48,7 +48,7 @@ describe('guest form link', () => {
 
   it('puts the token after # and in the message', () => {
     const link = formLink('abc');
-    expect(link).toBe('https://divyesh-27.github.io/lodge-manager-mobile/#t=abc');
+    expect(link).toBe('https://divyesh-27.github.io/lodge-manager-releases/#t=abc');
     const msg = formMessage('Asha Patil', 'Hotel Mauli', link);
     expect(msg).toContain('Namaste Asha');
     expect(msg).toContain(link);

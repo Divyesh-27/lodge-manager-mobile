@@ -3,13 +3,15 @@
  * APK, checking where it comes from). The network and Android parts are in
  * ./updater.ts and the ApkUpdater plugin (android/.../ApkUpdaterPlugin.java).
  *
- * Releasing: bump "version" in package.json (Gradle reads it for versionName
- * and versionCode), build the APK, and publish a GitHub release tagged
- * v<version> with the .apk attached.
+ * Releasing: bump "version" in package.json and push; the Release APK
+ * workflow publishes "mobile-v<version>" with the .apk to the public
+ * releases repo (the app's code repo can stay private). The PC installer is
+ * released in the same repo, so the phone picks the newest mobile-v tag.
  */
 
-export const REPO = 'Divyesh-27/lodge-manager-mobile';
-export const LATEST_RELEASE_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+export const REPO = 'Divyesh-27/lodge-manager-releases';
+export const RELEASES_URL = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+export const MOBILE_TAG_PREFIX = 'mobile-v';
 
 /** The fields of GitHub's release JSON this app reads. */
 export interface GithubRelease {
@@ -41,7 +43,7 @@ export interface AvailableUpdate {
 
 /** "v1.2.3", "1.2.3", "1.2.3-beta.1" -> [1, 2, 3]; null if it is not a version. */
 export function parseVersion(v: string): [number, number, number] | null {
-  const m = /^\s*v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?\s*$/i.exec(v ?? '');
+  const m = /^\s*(?:mobile-)?v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?\s*$/i.exec(v ?? '');
   if (!m) return null;
   return [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
 }
@@ -107,6 +109,16 @@ export function updateFromRelease(release: GithubRelease, currentVersion: string
     notes: (release.body ?? '').trim(),
     apk: { name: apk.name, size: apk.size, url: apk.browser_download_url, sha256: sha256Of(apk.digest) },
   };
+}
+
+/** The newest published phone release in a list that also holds PC releases. */
+export function pickMobileRelease(releases: GithubRelease[]): GithubRelease | null {
+  let best: GithubRelease | null = null;
+  for (const r of releases ?? []) {
+    if (r.draft || r.prerelease || !r.tag_name?.toLowerCase().startsWith(MOBILE_TAG_PREFIX) || !parseVersion(r.tag_name)) continue;
+    if (!best || isNewer(r.tag_name, best.tag_name)) best = r;
+  }
+  return best;
 }
 
 /** "15.6 MB" */

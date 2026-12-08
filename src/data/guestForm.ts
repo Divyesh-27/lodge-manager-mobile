@@ -8,7 +8,7 @@ import type { BookingRow } from './cloudRows';
  * guest_form_* functions (desktop repo, supabase/migrations/20261208100000).
  */
 
-export const GUEST_FORM_PAGE = 'https://divyesh-27.github.io/lodge-manager-mobile/';
+export const GUEST_FORM_PAGE = 'https://divyesh-27.github.io/lodge-manager-releases/';
 
 export type GuestFormStatus = 'pending' | 'submitted' | 'applied' | 'expired' | 'revoked';
 
