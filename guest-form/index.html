@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<meta name="theme-color" content="#1B252E" />
+<title>Guest registration · Hotel Mauli</title>
+<link rel="icon" href="logo.png" />
+<style>
+  :root {
+    --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --bg: #f4f6f9; --card: #fff;
+    --brand: #1B252E; --accent: #0891b2; --gold: #c9a227; --bad: #dc2626; --ok: #16a34a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--brand); color: #fff; padding: 22px 18px 54px; text-align: center; }
+  header img { width: 76px; height: 76px; border-radius: 50%; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+  header h1 { margin: 10px 0 2px; font-size: 20px; letter-spacing: .2px; }
+  header p { margin: 0; opacity: .75; font-size: 14px; }
+  main { max-width: 560px; margin: -38px auto 40px; padding: 0 14px; }
+  .card { background: var(--card); border-radius: 18px; padding: 18px; box-shadow: 0 8px 30px rgba(15,23,42,.08);
+    margin-bottom: 14px; animation: rise .45s cubic-bezier(.2,.8,.2,1) both; }
+  .card:nth-child(2) { animation-delay: .06s } .card:nth-child(3) { animation-delay: .12s }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+  @media (prefers-reduced-motion: reduce) { .card { animation: none } }
+  .stay { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .stay b { display: block; font-size: 17px; } .stay span { font-size: 12px; color: var(--muted); }
+  .timer { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+  .timer .bar { flex: 1; height: 6px; background: var(--line); border-radius: 9px; overflow: hidden; }
+  .timer .bar i { display: block; height: 100%; background: var(--accent); width: 100%; transition: width 1s linear, background .3s; }
+  .timer.low .bar i { background: var(--bad); } .timer.low b { color: var(--bad); }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--brand); }
+  label { display: block; font-size: 13px; font-weight: 600; color: #334155; margin: 12px 0 5px; }
+  label em { color: var(--bad); font-style: normal; }
+  input, select, textarea { width: 100%; font: inherit; padding: 12px 13px; border: 1.5px solid var(--line);
+    border-radius: 12px; background: #fff; color: var(--ink); outline: none; transition: border-color .15s, box-shadow .15s; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(8,145,178,.12); }
+  textarea { min-height: 76px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .shot { position: relative; border: 1.5px dashed #cbd5e1; border-radius: 14px; aspect-ratio: 4/3; display: grid;
+    place-items: center; text-align: center; font-size: 13px; color: var(--muted); overflow: hidden; cursor: pointer; background: #f8fafc; }
+  .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .shot input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .shot .x { position: absolute; top: 6px; right: 6px; z-index: 2; background: rgba(15,23,42,.7); color: #fff; border: 0;
+    border-radius: 99px; width: 28px; height: 28px; font-size: 16px; display: none; }
+  .shot.has .x { display: block; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  button.go { width: 100%; border: 0; border-radius: 14px; padding: 15px; font: 600 16px system-ui, sans-serif; color: #fff;
+    background: var(--brand); box-shadow: 0 8px 20px rgba(27,37,46,.25); transition: transform .12s, opacity .2s; }
+  button.go:active { transform: scale(.98); } button.go:disabled { opacity: .55; }
+  .err { color: var(--bad); font-size: 14px; margin: 10px 2px 0; min-height: 1em; }
+  .state { text-align: center; padding: 34px 18px; }
+  .state .big { font-size: 54px; line-height: 1; }
+  .state h2 { font-size: 20px; margin: 14px 0 6px; color: var(--ink); }
+  .state p { color: var(--muted); margin: 0; }
+  .tick { width: 74px; height: 74px; margin: 0 auto; }
+  .tick circle { stroke: var(--ok); stroke-width: 4; fill: none; stroke-dasharray: 220; stroke-dashoffset: 220; animation: draw .6s ease-out forwards; }
+  .tick path { stroke: var(--ok); stroke-width: 5; fill: none; stroke-linecap: round; stroke-linejoin: round;
+    stroke-dasharray: 60; stroke-dashoffset: 60; animation: draw .4s .5s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0 } }
+  .hidden { display: none !important; }
+  footer { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 30px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="" />
+  <h1 id="hotel">Hotel Mauli</h1>
+  <p>Guest registration</p>
+</header>
+<main>
+  <div id="loading" class="card state"><p>Opening your form…</p></div>
+
+  <div id="message" class="card state hidden">
+    <div class="big" id="msgIcon">⏳</div>
+    <h2 id="msgTitle"></h2>
+    <p id="msgText"></p>
+  </div>
+
+  <form id="form" class="hidden" autocomplete="on" novalidate>
+    <div class="card">
+      <div class="stay">
+        <div><b id="room">—</b><span>Room</span></div>
+        <div><b id="checkin">—</b><span>Check-in</span></div>
+        <div><b id="nights">—</b><span>Nights</span></div>
+      </div>
+      <div class="timer" id="timer" style="margin-top:14px">
+        <span>Time left</span><div class="bar"><i id="timerBar"></i></div><b id="timerText">5:00</b>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Your details</h2>
+      <label for="guest_name">Full name <em>*</em></label>
+      <input id="guest_name" name="guest_name" autocomplete="name" maxlength="120" required />
+      <label for="mobile">Mobile number <em>*</em></label>
+      <input id="mobile" name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" required />
+      <label for="address">Address</label>
+      <textarea id="address" name="address" autocomplete="street-address" maxlength="400"></textarea>
+      <div class="row">
+        <div><label for="age">Age</label><input id="age" name="age" inputmode="numeric" maxlength="3" /></div>
+        <div><label for="persons">Total persons</label><input id="persons" name="persons" inputmode="numeric" maxlength="3" /></div>
+      </div>
+      <label for="other_persons">Names of others staying</label>
+      <input id="other_persons" name="other_persons" maxlength="120" />
+      <label for="occupation">Occupation</label>
+      <input id="occupation" name="occupation" maxlength="120" />
+      <div class="row">
+        <div><label for="coming_from">Coming from</label><input id="coming_from" name="coming_from" maxlength="120" /></div>
+        <div><label for="going_to">Going to</label><input id="going_to" name="going_to" maxlength="120" /></div>
+      </div>
+      <div class="row">
+        <div><label for="car_no">Vehicle no.</label><input id="car_no" name="car_no" maxlength="20" autocapitalize="characters" /></div>
+        <div><label for="car_model">Vehicle model</label><input id="car_model" name="car_model" maxlength="60" /></div>
+      </div>
+      <label for="customer_gstin">Company GSTIN (only if you need a GST bill)</label>
+      <input id="customer_gstin" name="customer_gstin" maxlength="15" autocapitalize="characters" />
+    </div>
+
+    <div class="card">
+      <h2>ID proof</h2>
+      <label for="identity_proof_type">ID type</label>
+      <select id="identity_proof_type" name="identity_proof_type">
+        <option value="">Choose…</option>
+        <option>Aadhaar Card</option><option>Driving Licence</option><option>PAN Card</option>
+        <option>Election Card (Voter ID)</option><option>Passport</option>
+      </select>
+      <label>Photo of your ID</label>
+      <div class="photos">
+        <div class="shot" data-i="0"><span>📷<br />Front</span><button type="button" class="x" aria-label="Remove">×</button><input type="file" accept="image/*" /></div>
+        <div class="shot" data-i="1"><span>📷<br />Back</span><button type="button" class="x" aria-label="Remove">×</button><input type="file" accept="image/*" /></div>
+      </div>
+      <p class="note">Please don't type your Aadhaar number anywhere. Only the photo is kept, on the hotel's own computer, and it is removed from the internet once received.</p>
+    </div>
+
+    <button class="go" id="submit" type="submit">Send to reception</button>
+    <p class="err" id="err" role="alert"></p>
+  </form>
+  <footer>Your details go only to the hotel's reception.</footer>
+</main>
+
+<script type="module">
+  import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+  const SUPABASE_URL = 'https://xhzqjpkkqoslmgjwvqsy.supabase.co';
+  const PUBLISHABLE_KEY = 'sb_publishable_0qC2PzPeDYQ41SUJKyu68A_3qyMMq6k';
+  const BUCKET = 'guest-id-photos';
+  const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+
+  const $ = (id) => document.getElementById(id);
+  const token = new URLSearchParams(location.hash.slice(1)).get('t') || '';
+  const FIELDS = ['guest_name','mobile','address','persons','other_persons','age','occupation','identity_proof_type',
+                  'coming_from','going_to','car_no','car_model','customer_gstin'];
+  const photos = [null, null];
+  let deadline = 0, total = 0, touched = false, done = false, timerId = 0;
+
+  function show(kind, title, text, icon) {
+    $('loading').classList.add('hidden'); $('form').classList.add('hidden');
+    $('message').classList.remove('hidden');
+    $('msgTitle').textContent = title; $('msgText').textContent = text;
+    $('msgIcon').innerHTML = kind === 'ok'
+      ? '<svg class="tick" viewBox="0 0 74 74"><circle cx="37" cy="37" r="34"/><path d="M23 38l10 10 19-21"/></svg>'
+      : icon;
+    clearInterval(timerId);
+  }
+  const STATES = {
+    invalid: ['This link is not valid', 'Please ask the reception for a new link.', '🔗'],
+    expired: ['This link has expired', 'Please ask the reception to send a new link.', '⏳'],
+    revoked: ['This link was cancelled', 'Please ask the reception for a new link.', '🔒'],
+    submitted: ['Details received', 'Thank you! The reception will check you in shortly.', ''],
+    applied: ['You are checked in', 'Thank you, and welcome to Hotel Mauli.', ''],
+  };
+  function showState(s) {
+    const [t, x, i] = STATES[s] || STATES.invalid;
+    show(s === 'submitted' || s === 'applied' ? 'ok' : 'bad', t, x, i);
+  }
+
+  function setDeadline(info) {
+    const skew = Date.now() - Date.parse(info.now);
+    deadline = Date.parse(info.deadline) + skew;
+    total = Math.max(1, deadline - Date.now());
+  }
+  function tick() {
+    const left = Math.max(0, deadline - Date.now());
+    const m = Math.floor(left / 60000), s = Math.floor(left / 1000) % 60;
+    $('timerText').textContent = `${m}:${String(s).padStart(2, '0')}`;
+    $('timerBar').style.width = `${Math.min(100, (left / total) * 100)}%`;
+    $('timer').classList.toggle('low', left < 60000);
+    if (left <= 0 && !done) showState('expired');
+  }
+
+  function fmtDate(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || '');
+    return m ? `${m[3]}-${m[2]}` : '—';
+  }
+
+  async function open() {
+    if (token.length < 32) return showState('invalid');
+    const { data, error } = await sb.rpc('guest_form_open', { p_token: token });
+    if (error || !data) return show('bad', 'Could not open the form', 'Please check your internet and reload this page.', '📶');
+    if (data.status !== 'pending') return showState(data.status);
+    if (data.hotel_name) { $('hotel').textContent = data.hotel_name; document.title = `Guest registration · ${data.hotel_name}`; }
+    $('room').textContent = (data.room_nos || []).join(', ') || '—';
+    $('checkin').textContent = fmtDate(data.check_in);
+    $('nights').textContent = data.days ?? '—';
+    const pre = data.prefill || {};
+    for (const k of FIELDS) if (pre[k] != null && $(k)) $(k).value = String(pre[k]);
+    setDeadline(data);
+    $('loading').classList.add('hidden'); $('form').classList.remove('hidden');
+    tick(); timerId = setInterval(tick, 1000);
+  }
+
+  async function touch() {
+    if (touched) return; touched = true;
+    const { data } = await sb.rpc('guest_form_touch', { p_token: token });
+    if (data?.status === 'pending' && data.deadline) setDeadline(data);
+    else if (data?.status) showState(data.status);
+  }
+  $('form').addEventListener('input', touch, { passive: true });
+
+  // Shrinks a phone photo to at most 1600 px on the long side, as JPEG.
+  async function compress(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  document.querySelectorAll('.shot').forEach((shot) => {
+    const i = Number(shot.dataset.i);
+    const input = shot.querySelector('input');
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0]; if (!file) return;
+      touch();
+      try {
+        const blob = await compress(file);
+        photos[i] = blob;
+        shot.querySelector('img')?.remove();
+        const img = document.createElement('img'); img.alt = ''; img.src = URL.createObjectURL(blob);
+        shot.prepend(img); shot.classList.add('has');
+      } catch { $('err').textContent = 'That photo could not be read. Please try another.'; }
+      input.value = '';
+    });
+    shot.querySelector('.x').addEventListener('click', (e) => {
+      e.stopPropagation(); photos[i] = null; shot.querySelector('img')?.remove(); shot.classList.remove('has');
+    });
+  });
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('err').textContent = '';
+    const data = {};
+    for (const k of FIELDS) { const v = $(k).value.trim(); if (v) data[k] = v; }
+    if (!data.guest_name) { $('err').textContent = 'Please enter your full name.'; return $('guest_name').focus(); }
+    if ((data.mobile || '').replace(/\D/g, '').length < 10) { $('err').textContent = 'Please enter a 10-digit mobile number.'; return $('mobile').focus(); }
+    if (data.customer_gstin) data.customer_gstin = data.customer_gstin.toUpperCase();
+    if (data.car_no) data.car_no = data.car_no.toUpperCase();
+    const btn = $('submit'); btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      await touch();
+      for (let i = 0; i < photos.length; i++) {
+        if (!photos[i]) continue;
+        const path = `${token}/${Date.now()}-${i === 0 ? 'front' : 'back'}.jpg`;
+        const { error } = await sb.storage.from(BUCKET).upload(path, photos[i], { contentType: 'image/jpeg', upsert: false });
+        if (error) throw new Error('The ID photo could not be sent. Please check your internet and try again.');
+        photos[i] = null;
+      }
+      const { data: r, error } = await sb.rpc('guest_form_submit', { p_token: token, p_data: data });
+      if (error) throw new Error('Could not send. Please check your internet and try again.');
+      if (r.status === 'submitted') { done = true; return showState('submitted'); }
+      if (r.error === 'name_and_mobile_required') throw new Error('Please enter your name and mobile number.');
+      return showState(r.status);
+    } catch (err) {
+      $('err').textContent = err.message || 'Something went wrong. Please try again.';
+      btn.disabled = false; btn.textContent = 'Send to reception';
+    }
+  });
+
+  open();
+</script>
+</body>
+</html>

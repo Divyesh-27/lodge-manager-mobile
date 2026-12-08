@@ -8,6 +8,7 @@ import type { BookingRow } from './cloudRows';
 import { bookingToRow, historyFromRow, type MobileBooking } from './mappers';
 import { setRoomsCleaning } from './roomStatusWrites';
 import { useData } from './store';
+import { applyFormToRow, type GuestFormData } from './guestForm';
 import { cachedRow, commitRow, toLocalInput, writeContext, type WriteContext } from './writeCore';
 
 export { setPublisher, setWriteContext, toLocalInput, type WriteContext } from './writeCore';
@@ -237,6 +238,28 @@ export async function editGuestDetails(
       other_persons: fields.otherPersons ?? row.other_persons,
       discount_note: fields.discountNote ?? row.discount_note,
     }),
+    now,
+  );
+}
+
+/**
+ * Fills a booking with the details a guest sent through the form link and,
+ * when asked, checks a reservation in at the same time. Money, rooms and
+ * dates are never touched (src/data/guestForm.ts applyFormToRow).
+ */
+export async function applyGuestForm(
+  id: string,
+  formId: string,
+  data: GuestFormData,
+  checkIn: boolean,
+  now: Date = new Date(),
+): Promise<void> {
+  await patch(
+    id,
+    (row) => {
+      const next = applyFormToRow(row, data, formId);
+      return checkIn && row.status === 'RESERVED' ? { ...next, status: 'CHECKED_IN', check_in: toLocalInput(now) } : next;
+    },
     now,
   );
 }

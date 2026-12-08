@@ -151,5 +151,22 @@ export async function sendTextOnWhatsApp(phone: string, text: string): Promise<v
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
 }
 
+/** Shares a message through any app (no WhatsApp, or no usable number). */
+export async function shareText(text: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await Share.share({ text });
+    return;
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share({ text });
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) throw e;
+    }
+    return;
+  }
+  await navigator.clipboard?.writeText(text);
+}
+
 export const shareReceipt = (r: AdvanceReceipt) => sharePdf(receiptJob(r));
 export const printReceipt = (r: AdvanceReceipt) => printPdf(receiptJob(r));

@@ -1,6 +1,7 @@
 import type { RealtimeChannel, Session } from '@supabase/supabase-js';
 import { supabase, supabaseProblem } from '@/lib/supabase';
 import type { BookingRow, CloudTable, CloudTables, RoomHoldRow } from '@/data/cloudRows';
+import type { GuestFormData, GuestFormRow } from '@/data/guestForm';
 import { holdExpiresAt } from './holds';
 import { RETENTION_DAYS } from './constants';
 
@@ -299,4 +300,67 @@ export function subscribe(tables: RealtimeTable[], onChange: (c: Change) => void
     closed = true;
     void sb.removeChannel(channel);
   };
+}
+
+// ---------- guest forms (online only: a link needs the cloud anyway) ----------
+
+const GUEST_ID_BUCKET = 'guest-id-photos';
+
+export interface NewGuestForm {
+  token: string;
+  booking_id: string;
+  hotel_name: string;
+  room_nos: string[];
+  check_in: string;
+  days: number;
+  prefill: GuestFormData;
+  device: string;
+}
+
+export async function createGuestForm(form: NewGuestForm): Promise<GuestFormRow> {
+  const { data, error } = await client()
+    .from('guest_forms')
+    .insert({ ...form, source: 'mobile' })
+    .select('*')
+    .single();
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. The form link needs the internet.' : error.message);
+  return data as GuestFormRow;
+}
+
+export async function fetchGuestForms(bookingIds: string[]): Promise<GuestFormRow[]> {
+  if (bookingIds.length === 0) return [];
+  const { data, error } = await client().from('guest_forms').select('*').in('booking_id', bookingIds).order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as GuestFormRow[];
+}
+
+/** Marks a form applied, or cancels a link the guest has not filled. */
+export async function setGuestFormStatus(id: string, status: 'applied' | 'revoked', device: string): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await client()
+    .from('guest_forms')
+    .update({ status, updated_at: now, device, ...(status === 'applied' ? { applied_at: now } : {}) })
+    .eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+/** Short-lived links to view a guest's ID photos; the files stay private. */
+export async function guestIdPhotoLinks(paths: string[], seconds = 300): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const { data, error } = await client().storage.from(GUEST_ID_BUCKET).createSignedUrls(paths, seconds);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((d) => d.signedUrl).filter((u): u is string => !!u);
+}
+
+/** Live updates of guest forms while a booking is open on screen. */
+export function watchGuestForms(onRow: (row: GuestFormRow) => void): () => void {
+  if (!supabase) return () => undefined;
+  const sb = supabase;
+  const channel = sb
+    .channel(`guest-forms-${Math.random().toString(36).slice(2, 8)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'guest_forms' }, (payload) => {
+      if (payload.eventType !== 'DELETE') onRow(payload.new as GuestFormRow);
+    })
+    .subscribe();
+  return () => void sb.removeChannel(channel);
 }

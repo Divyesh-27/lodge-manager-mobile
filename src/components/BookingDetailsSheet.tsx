@@ -19,6 +19,7 @@ import { CheckoutScreen } from '@/screens/checkout/CheckoutScreen';
 import { BillSheet } from './BillSheet';
 import { ReceiptSheet } from './ReceiptSheet';
 import { Button, Notice, Row, Sheet, StatusPill } from './ui';
+import { GuestFormPanel } from './GuestFormPanel';
 
 type Action = 'advance' | 'cancel' | 'edit' | 'receipt' | 'checkout' | 'bill' | null;
 
@@ -179,6 +180,8 @@ export function BookingDetailsSheet({
                 </div>
               </div>
             )}
+
+            {!fromHistory && <GuestFormPanel booking={b as MobileBooking} canCheckIn={!!canConvert} onCheckedIn={closeAll} />}
 
             {fromHistory && (
               <div className="grid grid-cols-2 gap-2">

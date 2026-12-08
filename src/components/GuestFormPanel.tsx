@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ClipboardList, LogIn, Send, X } from 'lucide-react';
+import type { MobileBooking } from '@/data/mappers';
+import { useData } from '@/data/store';
+import { applyGuestForm } from '@/data/writes';
+import {
+  formAnswers,
+  formIsLive,
+  formLink,
+  formMessage,
+  formStatusText,
+  newFormToken,
+  type GuestFormRow,
+} from '@/data/guestForm';
+import * as cloud from '@/sync/cloud';
+import { getLocalDb } from '@/db';
+import { whatsAppNumber } from '@/print/whatsapp';
+import { sendTextOnWhatsApp, shareText } from '@/print/deliver';
+import { confirmMissingDetails } from '@/screens/booking/validate';
+import { Button } from './ui';
+
+/**
+ * Guest self-registration on a booking: send the form link on WhatsApp,
+ * follow it live, then check the guest's answers and apply them (and check
+ * the guest in). Needs the internet; the booking itself stays offline-first.
+ */
+export function GuestFormPanel({
+  booking,
+  canCheckIn,
+  onCheckedIn,
+}: {
+  booking: MobileBooking;
+  /** A reservation whose check-in day has come. */
+  canCheckIn: boolean;
+  onCheckedIn: () => void;
+}) {
+  const hotelName = useData((s) => s.invoiceSettings.hotel_name ?? '');
+  const [form, setForm] = useState<GuestFormRow | null>(null);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await cloud.fetchGuestForms([booking.id]);
+      setForm(rows[0] ?? null);
+    } catch {
+      /* offline: the panel still offers to send */
+    }
+  }, [booking.id]);
+
+  useEffect(() => {
+    void load();
+    const stop = cloud.watchGuestForms((row) => {
+      if (row.booking_id === booking.id) setForm((cur) => (!cur || row.created_at >= cur.created_at ? row : cur));
+    });
+    const t = setInterval(() => setTick((n) => n + 1), 5000);
+    return () => {
+      stop();
+      clearInterval(t);
+    };
+  }, [booking.id, load]);
+
+  // Short-lived links to the guest's ID photos, once the form is filled.
+  const photoKey = form?.status === 'submitted' ? form.photo_paths.join('|') : '';
+  useEffect(() => {
+    if (!photoKey) return setPhotos([]);
+    let gone = false;
+    cloud.guestIdPhotoLinks(photoKey.split('|')).then((urls) => !gone && setPhotos(urls), () => !gone && setPhotos([]));
+    return () => {
+      gone = true;
+    };
+  }, [photoKey]);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = () =>
+    run(async () => {
+      const { deviceId } = await getLocalDb();
+      // Only one working link per booking.
+      if (form && formIsLive(form)) await cloud.setGuestFormStatus(form.id, 'revoked', deviceId);
+      const token = newFormToken();
+      const created = await cloud.createGuestForm({
+        token,
+        booking_id: booking.id,
+        hotel_name: hotelName || 'Hotel Mauli Guest House',
+        room_nos: booking.roomNos,
+        check_in: booking.checkIn,
+        days: booking.days || 1,
+        prefill: { guest_name: booking.guestName ?? '', mobile: booking.mobile ?? '' },
+        device: deviceId,
+      });
+      setForm(created);
+      const text = formMessage(booking.guestName ?? '', hotelName, formLink(token));
+      const phone = whatsAppNumber(booking.mobile);
+      if (phone) await sendTextOnWhatsApp(phone, text);
+      else await shareText(text);
+    });
+
+  const cancelLink = () =>
+    form &&
+    run(async () => {
+      const { deviceId } = await getLocalDb();
+      await cloud.setGuestFormStatus(form.id, 'revoked', deviceId);
+      setForm({ ...form, status: 'revoked' });
+    });
+
+  const apply = (checkIn: boolean) =>
+    form?.data &&
+    run(async () => {
+      const data = form.data!;
+      if (checkIn) {
+        const merged = { ...booking, address: data.address || booking.address, identityProofType: data.identity_proof_type || booking.identityProofType };
+        if (!window.confirm(`Check in ${data.guest_name || booking.guestName} now?`)) return;
+        if (!confirmMissingDetails(merged)) return;
+      }
+      await applyGuestForm(booking.id, form.id, data, checkIn);
+      const { deviceId } = await getLocalDb();
+      await cloud.setGuestFormStatus(form.id, 'applied', deviceId).catch(() => undefined);
+      setForm({ ...form, status: 'applied' });
+      if (checkIn) onCheckedIn();
+    });
+
+  const answers = formAnswers(form?.data ?? null);
+  const live = !!form && formIsLive(form);
+  const submitted = form?.status === 'submitted';
+
+  return (
+    <div className="space-y-3 rounded-xl border bg-card p-4">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <ClipboardList size={18} className="text-accent" aria-hidden /> Guest form
+        {form && <span className="ml-auto text-xs font-normal text-muted-foreground">{formStatusText(form)}</span>}
+      </div>
+
+      {submitted && (
+        <div className="screen-in space-y-3">
+          <div className="overflow-hidden rounded-lg border">
+            {answers.map((a) => (
+              <div key={a.key} className="flex gap-3 border-t px-3 py-2 text-sm first:border-t-0">
+                <span className="w-28 shrink-0 text-muted-foreground">{a.label}</span>
+                <span className="min-w-0 flex-1 break-words font-medium">{a.value}</span>
+              </div>
+            ))}
+          </div>
+          {form.photo_paths.length > 0 && (
+            <div className="grid grid-cols-2 gap-2">
+              {photos.length === 0 && <p className="col-span-2 text-sm text-muted-foreground">Loading ID photo…</p>}
+              {photos.map((u) => (
+                <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border">
+                  <img src={u} alt="Guest ID" className="aspect-[4/3] w-full object-cover" />
+                </a>
+              ))}
+              <p className="col-span-2 text-xs text-muted-foreground">The lodge PC saves the ID photo and removes it from the cloud.</p>
+            </div>
+          )}
+          {booking.isReservation && (
+            <Button className="min-h-[52px] w-full" disabled={busy || !canCheckIn} onClick={() => void apply(true)}>
+              <LogIn size={18} aria-hidden /> Apply details & check in
+            </Button>
+          )}
+          <Button variant={booking.isReservation ? 'secondary' : 'primary'} className="w-full" disabled={busy} onClick={() => void apply(false)}>
+            Apply details only
+          </Button>
+        </div>
+      )}
+
+      {!submitted && (
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => void send()}>
+            <Send size={16} aria-hidden /> {busy ? 'Sending…' : form && form.status !== 'applied' ? 'Send a new link' : 'Send form to guest'}
+          </Button>
+          {live && (
+            <Button variant="outline" disabled={busy} onClick={() => void cancelLink()} aria-label="Cancel the link">
+              <X size={16} aria-hidden />
+            </Button>
+          )}
+        </div>
+      )}
+      {!form && !submitted && (
+        <p className="text-xs text-muted-foreground">The guest fills in their details and ID photo on their own phone. Works for 5 minutes after opening, 30 once they start typing.</p>
+      )}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
