@@ -316,3 +316,99 @@
     transition-duration: 1ms !important;
   }
 }
+
+/* ═══════════ Motion layer v2 (8 Dec 2026) ═══════════
+ * Transform and opacity only, so everything runs on the GPU at 60 fps on a
+ * mid-range phone. Everything collapses to instant under reduced motion. */
+
+/* Tap ripple (installRipples) */
+.ripple-host {
+  overflow: hidden;
+  isolation: isolate;
+}
+.ripple {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: currentColor;
+  opacity: 0.16;
+  transform: scale(0);
+  animation: ripple 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  z-index: -1;
+}
+@keyframes ripple {
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* Bottom-nav pill that glides to the active tab */
+.nav-pill {
+  position: absolute;
+  top: 6px;
+  height: 32px;
+  border-radius: 9999px;
+  background: hsl(var(--accent) / 0.14);
+  transition: transform 420ms cubic-bezier(0.34, 1.4, 0.64, 1), width 420ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  will-change: transform;
+}
+.nav-icon-pop {
+  animation: nav-pop 420ms cubic-bezier(0.34, 1.6, 0.64, 1);
+}
+@keyframes nav-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.22) translateY(-2px); }
+  100% { transform: scale(1); }
+}
+
+/* View Transitions: screens glide sideways with a soft fade and depth */
+@keyframes vt-out-left { to { transform: translateX(-18%) scale(0.98); opacity: 0; } }
+@keyframes vt-in-right { from { transform: translateX(22%) scale(0.98); opacity: 0; } }
+@keyframes vt-out-right { to { transform: translateX(18%) scale(0.98); opacity: 0; } }
+@keyframes vt-in-left { from { transform: translateX(-22%) scale(0.98); opacity: 0; } }
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 340ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-nav-dir='forward']::view-transition-old(root) { animation-name: vt-out-left; }
+html[data-nav-dir='forward']::view-transition-new(root) { animation-name: vt-in-right; }
+html[data-nav-dir='back']::view-transition-old(root) { animation-name: vt-out-right; }
+html[data-nav-dir='back']::view-transition-new(root) { animation-name: vt-in-left; }
+/* The bottom bar stays put while screens move */
+.vt-static { view-transition-name: bottom-nav; }
+::view-transition-old(bottom-nav),
+::view-transition-new(bottom-nav) { animation: none; }
+
+/* Success toast: a tick that draws itself, on a card that springs up */
+@keyframes toast-spring {
+  0% { transform: translateY(24px) scale(0.96); opacity: 0; }
+  60% { transform: translateY(-3px) scale(1.01); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+.toast-spring { animation: toast-spring 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.tick-circle { stroke-dasharray: 64; stroke-dashoffset: 64; animation: draw 420ms ease-out 80ms forwards; }
+.tick-mark { stroke-dasharray: 20; stroke-dashoffset: 20; animation: draw 300ms ease-out 380ms forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+/* Sheets: a gentle overshoot so they feel physical */
+@keyframes sheet-spring-up {
+  0% { transform: translateY(100%); }
+  70% { transform: translateY(-1.5%); }
+  100% { transform: translateY(0); }
+}
+
+/* Count cards: a soft glow when their number changes */
+@keyframes number-bump {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.number-bump { animation: number-bump 420ms cubic-bezier(0.34, 1.6, 0.64, 1); display: inline-block; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation: none !important; }
+  .ripple { display: none; }
+}

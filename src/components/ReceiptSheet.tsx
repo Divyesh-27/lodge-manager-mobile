@@ -4,6 +4,7 @@ import { formatRupees } from '@/lib/format';
 import { buildAdvanceReceipt, type ReceiptBooking } from '@/print/advanceReceipt';
 import { receiptJob } from '@/print/deliver';
 import { PdfActions } from './PdfActions';
+import { guestMessage } from '@/print/whatsapp';
 import { Notice, Sheet } from './ui';
 
 /**
@@ -50,7 +51,11 @@ export function ReceiptSheet({
               {receipt.receiptId} · {receipt.date}
             </div>
           </div>
-          <PdfActions job={receiptJob(receipt)} onBusyChange={setBusy} />
+          <PdfActions
+            job={receiptJob(receipt)}
+            onBusyChange={setBusy}
+            to={{ name: receipt.guestName, mobile: receipt.mobile, message: guestMessage('receipt', receipt.guestName, settings?.hotel_name ?? '') }}
+          />
           {receipt.roomTotal === null && (
             <Notice>This booking has no locked room rates, so the receipt leaves out the room total and balance.</Notice>
           )}

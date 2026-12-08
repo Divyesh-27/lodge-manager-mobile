@@ -10,11 +10,11 @@ import { arrayBufferToBase64, type PdfAssets } from './pdfKit';
 import { renderAdvanceReceiptPdf } from './receiptPdf';
 
 /**
- * Getting a receipt PDF off the phone (PRD, PRINTING AND SHARING):
- * - Share (primary): Android's share sheet with the PDF attached. WhatsApp
- *   is listed there whenever it is installed, as is Gmail, Drive, etc. The
- *   app never opens WhatsApp by package name or a wa.me link, so there is
- *   no "WhatsApp not found" path.
+ * Getting a receipt PDF off the phone:
+ * - WhatsApp to the guest (primary, 8 Dec 2026): opens the guest's own chat
+ *   with the PDF attached; the desk taps Send. Falls back to the share sheet
+ *   when WhatsApp is not installed.
+ * - Share: Android's share sheet (WhatsApp, Gmail, Drive, ...).
  * - Print (secondary): Android's print dialog (PdfPrint, a small native
  *   plugin in MainActivity), for a Wi-Fi printer or "Save as PDF".
  * Nothing is printed or sent without the user tapping a button.
@@ -22,6 +22,8 @@ import { renderAdvanceReceiptPdf } from './receiptPdf';
 
 interface PdfPrintPlugin {
   print(options: { path: string; jobName: string }): Promise<void>;
+  whatsAppStatus(): Promise<{ installed: boolean }>;
+  sendWhatsApp(options: { phone: string; text: string; path?: string }): Promise<void>;
 }
 const PdfPrint = registerPlugin<PdfPrintPlugin>('PdfPrint');
 
@@ -119,6 +121,34 @@ export async function printPdf(job: PdfJob): Promise<void> {
   const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
   window.open(url, '_blank');
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** True when WhatsApp can open a guest's chat on this device. */
+export async function canWhatsApp(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    return (await PdfPrint.whatsAppStatus()).installed;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens WhatsApp on the guest's chat with the PDF attached and a short
+ * message; the desk taps Send. Without WhatsApp it falls back to the share
+ * sheet. `phone` is from whatsAppNumber().
+ */
+export async function sendPdfOnWhatsApp(job: PdfJob, phone: string, text: string): Promise<void> {
+  if (!(await canWhatsApp())) return sharePdf(job);
+  const { fileName, buf } = await makePdf(job);
+  const uri = await writeToCache(fileName, buf);
+  await PdfPrint.sendWhatsApp({ phone, text, path: uri });
+}
+
+/** Opens WhatsApp on the guest's chat with a message (a form link). */
+export async function sendTextOnWhatsApp(phone: string, text: string): Promise<void> {
+  if (Capacitor.isNativePlatform() && (await canWhatsApp())) return PdfPrint.sendWhatsApp({ phone, text });
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
 }
 
 export const shareReceipt = (r: AdvanceReceipt) => sharePdf(receiptJob(r));

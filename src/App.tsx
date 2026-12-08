@@ -1,6 +1,7 @@
+import { installRipples, withViewTransition } from '@/lib/motion';
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { BedDouble, CalendarDays, CircleCheck, ClipboardList, LayoutDashboard, Menu } from 'lucide-react';
+import { BedDouble, CalendarDays, ClipboardList, LayoutDashboard, Menu } from 'lucide-react';
 import { useAuth } from '@/auth/useAuth';
 import { resetData, useData } from '@/data/store';
 import { handleBack } from '@/lib/backStack';
@@ -30,6 +31,8 @@ import { useTheme } from '@/theme/theme';
 
 type TabId = 'dashboard' | 'rooms' | 'calendar' | 'bookings';
 
+const SUPPORTS_VT = typeof document !== 'undefined' && 'startViewTransition' in document;
+
 const TABS: { id: TabId; label: string; Icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
   { id: 'rooms', label: 'Rooms', Icon: BedDouble },
@@ -44,8 +47,17 @@ export default function App() {
   const [focusRoom, setFocusRoom] = useState<string | null>(null);
   const openRoom = (roomNo: string) => {
     setFocusRoom(roomNo);
-    setTab('rooms');
+    goTab('rooms');
   };
+  /** Switch tabs with a sideways glide in the direction of travel. */
+  const goTab = (next: TabId) => {
+    const from = TABS.findIndex((t) => t.id === tab);
+    const to = TABS.findIndex((t) => t.id === next);
+    if (next === tab) return;
+    withViewTransition(() => setTab(next), to >= from ? 'forward' : 'back');
+  };
+  useEffect(() => installRipples(), []);
+  const activeIndex = TABS.findIndex((t) => t.id === tab);
   const [newBooking, setNewBooking] = useState<BookingPrefill | null>(null);
   const editingBooking = useEditBooking((s) => s.editing);
   const closeEdit = useEditBooking((s) => s.close);
@@ -107,7 +119,7 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <main key={tab} className="screen-in min-h-0 flex-1">
+      <main key={tab} className={`min-h-0 flex-1 ${SUPPORTS_VT ? '' : 'screen-in'}`}>
         {tab === 'dashboard' && <DashboardScreen sync={sync} onOpenRoom={openRoom} />}
         {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} focusRoom={focusRoom} onFocusDone={() => setFocusRoom(null)} />}
         {tab === 'calendar' && <CalendarScreen onNewBooking={setNewBooking} />}
@@ -118,33 +130,36 @@ export default function App() {
       <UpdateBanner />
 
       {saved && (
-        <div
-          role="status"
-          className="border-t border-status-available/40 bg-status-available/10 px-4 py-3 text-sm font-medium"
-          style={{ animation: 'toast-enter 250ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
-        >
-          <span className="flex items-start gap-2">
-            <CircleCheck size={18} className="mt-0.5 shrink-0 text-status-available" aria-hidden />
+        <div role="status" key={saved} className="toast-spring mx-3 mb-2 rounded-2xl border border-status-available/40 bg-card px-4 py-3 text-sm font-medium shadow-lg">
+          <span className="flex items-center gap-3">
+            <svg width="24" height="24" viewBox="0 0 24 24" className="shrink-0 text-status-available" aria-hidden>
+              <circle className="tick-circle" cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path className="tick-mark" d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
             {saved}
           </span>
         </div>
       )}
 
-      <nav className="pb-safe border-t bg-card" aria-label="Main">
-        <ul className="grid grid-cols-5">
+      <nav className="vt-static pb-safe border-t bg-card" aria-label="Main">
+        <ul className="relative grid grid-cols-5">
+          {/* The pill glides (with a little spring) to the active tab. */}
+          <li aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/5 transition-transform duration-[420ms]" style={{ transform: `translateX(${Math.max(0, activeIndex) * 100}%)`, transitionTimingFunction: 'cubic-bezier(0.34, 1.4, 0.64, 1)', opacity: overlay ? 0 : 1 }}>
+            <span className="absolute left-1/2 top-1.5 h-8 w-14 -translate-x-1/2 rounded-full bg-accent/15" />
+          </li>
           {TABS.map(({ id, label, Icon }) => {
             const active = tab === id && !overlay;
             return (
               <li key={id}>
                 <button
                   type="button"
-                  onClick={() => { setTab(id); setOverlay(null); }}
+                  onClick={() => { goTab(id); setOverlay(null); }}
                   aria-current={active ? 'page' : undefined}
                   className={`press-scale relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors duration-200 ${
                     active ? 'text-accent' : 'text-muted-foreground'
                   }`}
                 >
-                  <Icon size={22} strokeWidth={active ? 2.4 : 2} aria-hidden className="transition-transform duration-200" />
+                  <Icon key={active ? 'on' : 'off'} size={22} strokeWidth={active ? 2.4 : 2} aria-hidden className={`relative ${active ? 'nav-icon-pop' : ''}`} />
                   {label}
                 </button>
               </li>

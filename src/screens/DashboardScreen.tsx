@@ -1,3 +1,4 @@
+import { useCountUp } from '@/lib/motion';
 import { useMemo, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
@@ -82,7 +83,7 @@ export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpen
               >
                 <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${STATE_BG[c.cls as keyof typeof STATE_BG]}`} aria-hidden />
                 <span>
-                  <span className="block text-2xl font-bold leading-none">{counts[c.key]}</span>
+                  <span className="block text-2xl font-bold leading-none tabular-nums"><CountUp value={counts[c.key]} /></span>
                   <span className="block text-sm text-muted-foreground">{c.label}</span>
                 </span>
               </button>
@@ -161,5 +162,15 @@ export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpen
         </section>
       </div>
     </div>
+  );
+}
+
+/** A count that rolls up to its value and gives a small bump when it changes. */
+function CountUp({ value }: { value: number }) {
+  const shown = useCountUp(value);
+  return (
+    <span key={value} className="number-bump">
+      {shown}
+    </span>
   );
 }

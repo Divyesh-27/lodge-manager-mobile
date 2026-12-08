@@ -5,10 +5,13 @@ import type { BillDoc } from '@/print/billPdf';
 import { billJob } from '@/print/deliver';
 import { PdfActions } from './PdfActions';
 import { Sheet } from './ui';
+import { useData } from '@/data/store';
+import { guestMessage } from '@/print/whatsapp';
 
 /** Share or print a final bill: right after checkout, or again from History. Never printed by itself. */
 export function BillSheet({ bill, title = 'Bill', onClose }: { bill: BillDoc | null; title?: string; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
+  const hotelName = useData((d) => d.invoiceSettings.hotel_name ?? '');
   return (
     <Sheet open={!!bill} onClose={() => !busy && onClose()} title={title}>
       {bill && (
@@ -24,7 +27,11 @@ export function BillSheet({ bill, title = 'Bill', onClose }: { bill: BillDoc | n
               {formatDateTime(bill.opts.checkInTime)} → {formatDateTime(bill.opts.checkOutTime)}
             </div>
           </div>
-          <PdfActions job={billJob(bill)} onBusyChange={setBusy} />
+          <PdfActions
+            job={billJob(bill)}
+            onBusyChange={setBusy}
+            to={{ name: bill.booking.guestName, mobile: bill.booking.mobile, message: guestMessage('bill', bill.booking.guestName, hotelName) }}
+          />
         </>
       )}
     </Sheet>
