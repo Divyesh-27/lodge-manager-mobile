@@ -1,7 +1,7 @@
 import type { Booking, BookingRateSnapshot, HistoryRecord, InvoiceSettings, Room } from '@/types';
 import { toLocalDateTimeString } from '@/utils/dateUtils';
 import { calculateAccommodationGST, type GSTCalculationResult } from '@/utils/gstUtils';
-import { getBookingDailyRate } from '@/utils/rateModeUtils';
+import { getBookingStayDailyRate } from '@/utils/rateModeUtils';
 
 /**
  * The checkout bill, line for line the desktop's BillingModal.tsx
@@ -93,7 +93,7 @@ export function computeBill(booking: Booking | HistoryRecord, opts: BillOptions,
   const showBreakupFinal = opts.enableGstInvoice && showBreakupFinalSetting;
   const days = opts.days;
 
-  const dailyRent = getBookingDailyRate(booking.id, booking.roomNos, { rooms: ctx.rooms, bookingRateSnapshots: ctx.bookingRateSnapshots });
+  const dailyRent = getBookingStayDailyRate(booking.id, booking.roomNos, booking.checkIn, days, { rooms: ctx.rooms, bookingRateSnapshots: ctx.bookingRateSnapshots });
 
   const originalRoomTotal = dailyRent * days;
   const netRoomTotal = Math.max(0, originalRoomTotal - booking.discount);

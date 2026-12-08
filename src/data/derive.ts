@@ -5,6 +5,7 @@ import type {
   Employee,
   InvoiceSettings,
   RateMode,
+  RateRule,
   Room,
   RoomModeRates,
   SalaryAdjustment,
@@ -56,6 +57,8 @@ export interface DerivedData {
   rateModes: RateMode[] | null;
   activeRateModeId: string;
   roomModeRates: RoomModeRates;
+  /** Weekend and rate-period pricing; empty until the cloud has the table. */
+  rateRules: RateRule[];
   bookingRateSnapshots: Record<string, BookingRateSnapshot>;
 
   // Staff. Soft-deleted records are kept as the desktop's store keeps them:
@@ -132,6 +135,18 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     (roomModeRates[r.mode_id] ??= {})[r.room_no] = rate;
   }
 
+  const rateRules: RateRule[] = (rows.rate_rules ?? [])
+    .filter((r) => !r.deleted_at)
+    .map((r) => ({
+      id: r.id,
+      kind: r.kind === 'weekend' ? 'weekend' : 'period',
+      name: r.name ?? undefined,
+      modeId: r.mode_id,
+      startDate: r.start_date ?? undefined,
+      endDate: r.end_date ?? undefined,
+      isActive: r.is_active !== false,
+    }));
+
   const employees = (rows.employees ?? []).map(employeeFromRow).sort((a, b) => a.name.localeCompare(b.name));
 
   return {
@@ -147,6 +162,7 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     rateModes,
     activeRateModeId,
     roomModeRates,
+    rateRules,
     bookingRateSnapshots,
     staffRoles: (rows.staff_roles ?? []).map(staffRoleFromRow),
     shifts: (rows.shifts ?? []).map(shiftFromRow),
@@ -165,4 +181,4 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
   };
 }
 
-export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', ...STAFF_TABLES, 'revenue_daily']));
+export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', 'rate_rules', ...STAFF_TABLES, 'revenue_daily']));

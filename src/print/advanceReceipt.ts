@@ -1,3 +1,4 @@
+import { getBookingRoomTotal } from '@/utils/rateModeUtils';
 import type { AdvancePayment, BookingRateSnapshot, InvoiceSettings } from '@/types';
 import { formatDateTime } from '@/lib/datetime';
 
@@ -76,7 +77,14 @@ export function buildAdvanceReceipt(
   const rates = snapshot?.rates;
   const hasAllRates = !!rates && booking.roomNos.length > 0 && booking.roomNos.every((r) => Number.isFinite(rates[r]));
   const perNight = hasAllRates ? booking.roomNos.reduce((s, r) => s + rates[r], 0) : null;
-  const roomTotal = perNight === null ? null : round2(perNight * (Number(booking.days) || 0));
+  const days = Number(booking.days) || 0;
+  // Weekend / rate-period nights: the shared rule sums each night's price.
+  const roomTotal =
+    perNight === null
+      ? null
+      : snapshot?.nights && Object.keys(snapshot.nights).length
+        ? round2(getBookingRoomTotal('receipt', booking.roomNos, booking.checkIn, days, { rooms: [], bookingRateSnapshots: { receipt: snapshot } }))
+        : round2(perNight * days);
 
   const gstNumber = settings?.gst_number?.trim() ?? '';
   const showGstin = (settings?.show_gstin_advance ?? true) && (settings?.gst_enabled ?? true) && gstNumber !== '';

@@ -5,7 +5,7 @@ import { ChipSelect, NumberField, Stepper, Switch, TextField } from '@/component
 import { Button, Notice } from '@/components/ui';
 import { useData } from '@/data/store';
 import type { MobileBooking, MobileHistoryRecord } from '@/data/mappers';
-import { createBooking, toLocalInput, updateBooking, type NewBookingInput } from '@/data/writes';
+import { createBooking, snapshotForNewBooking, toLocalInput, updateBooking, type NewBookingInput } from '@/data/writes';
 import type { AdvancePayment } from '@/types';
 import { toLocalDateTimeString } from '@/utils/dateUtils';
 import { useBackHandler } from '@/lib/backStack';
@@ -19,7 +19,7 @@ import { PreviousGuestSheet } from './PreviousGuestSheet';
 import type { PreviousGuest } from './previousGuests';
 import { RoomPicker } from './RoomPicker';
 import { lastCustomRate, maxAdvance, modeOptions } from './rates';
-import { getRoomRateForMode } from '@/utils/rateModeUtils';
+import { getBookingRoomTotal, getRoomRateForMode } from '@/utils/rateModeUtils';
 import {
   acToNonAcDiscount,
   allProblems,
@@ -101,7 +101,7 @@ export function BookingForm({
   onSaved: (message: string, booking: MobileBooking) => void;
 }) {
   const today = useToday();
-  const { bookings: allBookings, invoiceSettings, rooms, rateModes, activeRateModeId, roomModeRates, bookingRateSnapshots } = useData();
+  const { bookings: allBookings, invoiceSettings, rooms, rateModes, activeRateModeId, roomModeRates, bookingRateSnapshots, rateRules } = useData();
   /** Everyone else's bookings: the edited booking never clashes with itself. */
   const bookings = useMemo(() => (editing ? allBookings.filter((b) => b.id !== editing.id) : allBookings), [allBookings, editing]);
   const completed = !!editing && 'finalAmount' in editing;
@@ -132,13 +132,21 @@ export function BookingForm({
 
   const set = <K extends keyof BookingFormValues>(key: K, v: BookingFormValues[K]) => setValues((p) => ({ ...p, [key]: v }));
   const perNight = roomNos.reduce((s, r) => s + rateOf(r), 0);
-  const stayMax = maxAdvance(perNight, values.days, values.discount);
+  // The prices the booking will lock in, weekend and rate-period nights included.
+  const preview = useMemo(
+    () => (completed ? null : snapshotForNewBooking(roomNos, rateModeId, rateOverrides, { checkIn: values.checkIn, days: values.days })),
+    [completed, roomNos, rateModeId, rateOverrides, values.checkIn, values.days, rooms, rateModes, roomModeRates, rateRules, activeRateModeId],
+  );
+  const specialNights = preview?.nights ? Object.keys(preview.nights).length : 0;
+  const stayRoomTotal = preview && specialNights
+    ? getBookingRoomTotal('preview', roomNos, values.checkIn, values.days, { rooms, bookingRateSnapshots: { preview } })
+    : perNight * values.days;
+  const stayMax = maxAdvance(stayRoomTotal / Math.max(1, values.days), values.days, values.discount);
   const advancesTotal = advances.reduce((sum, p) => sum + (p.amount || 0), 0);
   // A checked-out bill may hold a refund (a negative advance), so no cap there.
   const checkedValues = editing ? { ...values, advance: completed ? 0 : advancesTotal } : values;
   const problems = useMemo(
     () => (completed && step === 'stay' ? stepProblems(step, checkedValues, roomNos, [], stayMax) : stepProblems(step, checkedValues, roomNos, bookings, stayMax)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [step, values, roomNos, bookings, stayMax, advancesTotal, completed],
   );
   const errorOf = (field: Problem['field']) => (showErrors ? problems.find((p) => p.field === field)?.message : undefined);
@@ -253,7 +261,7 @@ export function BookingForm({
   };
 
   const nights = values.days;
-  const roomTotal = perNight * nights;
+  const roomTotal = stayRoomTotal;
 
   return (
     <div className="pt-safe pb-safe fixed inset-0 z-30 flex flex-col bg-background">
@@ -405,7 +413,9 @@ export function BookingForm({
             <div className="rounded-xl border bg-card p-4">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">
-                  {roomNos.join(', ')} · {formatRupees(perNight)} × {nights}
+                  {specialNights > 0
+                    ? `${roomNos.join(', ')} · ${nights} night${nights === 1 ? '' : 's'}, ${specialNights} at weekend/period prices`
+                    : `${roomNos.join(', ')} · ${formatRupees(perNight)} × ${nights}`}
                 </span>
                 <span className="font-bold">{formatRupees(roomTotal)}</span>
               </div>

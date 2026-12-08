@@ -323,8 +323,30 @@ export async function createGuestForm(form: NewGuestForm): Promise<GuestFormRow>
     .insert({ ...form, source: 'mobile' })
     .select('*')
     .single();
-  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. The form link needs the internet.' : error.message);
+  if (error) {
+    if (/guest_form_limit_reached/.test(error.message)) {
+      const u = await guestFormUsage().catch(() => null);
+      throw new Error(
+        `This month's guest forms are used up${u ? ` (${u.used} of ${u.limit})` : ''}. They open again on the 1st, or ask for the bigger plan.`,
+      );
+    }
+    throw new Error(/fetch|network/i.test(error.message) ? 'No internet. The form link needs the internet.' : error.message);
+  }
   return data as GuestFormRow;
+}
+
+export interface GuestFormUsage {
+  used: number;
+  limit: number;
+  plan: string;
+}
+
+/** Guest forms made this month (India time) against the plan's monthly limit. */
+export async function guestFormUsage(): Promise<GuestFormUsage | null> {
+  const { data, error } = await client().rpc('guest_form_usage');
+  if (error || !data) return null;
+  const d = data as { used?: number; limit?: number; plan?: string };
+  return { used: Number(d.used) || 0, limit: Number(d.limit) || 0, plan: d.plan || 'Standard' };
 }
 
 export async function fetchGuestForms(bookingIds: string[]): Promise<GuestFormRow[]> {

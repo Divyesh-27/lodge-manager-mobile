@@ -145,3 +145,26 @@ describe('checkoutColumns', () => {
     });
   });
 });
+
+describe('computeBill with weekend nights', () => {
+  it('bills each night at its own price', () => {
+    // Fri 4 Dec to Mon 7 Dec: Fri at 3800, Sat and Sun at 4800.
+    const b = booking({ checkIn: '2026-12-04T12:00', discount: 0, extras: [] });
+    const c = ctx({
+      bookingRateSnapshots: {
+        b1: {
+          modeId: 'diwali',
+          modeName: 'Diwali',
+          rates: { '101': 2200, '102': 1600 },
+          nights: { '2026-12-05': { '101': 2700, '102': 2100 }, '2026-12-06': { '101': 2700, '102': 2100 } },
+          created_at: '',
+        },
+      },
+    });
+    const t = computeBill(b, opts(b, { days: 3 }), c);
+    expect(t.originalRoomTotal).toBeCloseTo(13400, 9);
+    expect(t.gstInfo.baseRent).toBeCloseTo(13400, 9);
+    expect(t.gstInfo.totalGST).toBe(670); // 5 % slab: 13400 / 3 / 2 = 2233.33 per room-night
+  });
+});
+

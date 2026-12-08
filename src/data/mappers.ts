@@ -107,12 +107,28 @@ export function snapshotFromRow(row: BookingRow): BookingRateSnapshot | null {
     if (Number.isFinite(n)) clean[roomNo] = n;
   }
   if (Object.keys(clean).length === 0) return null;
+  const nights = nightsFromRow(row.room_night_rates);
   return {
     modeId: row.rate_mode ?? 'normal',
     modeName: row.rate_mode_name ?? '',
     rates: clean,
+    ...(nights ? { nights } : {}),
     created_at: row.created_at ?? row.updated_at ?? '',
   };
+}
+
+/** Per-night prices from a row, keeping only real dates and positive rates. */
+export function nightsFromRow(v: unknown): Record<string, Record<string, number>> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: Record<string, Record<string, number>> = {};
+  for (const [day, rooms] of Object.entries(v as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !rooms || typeof rooms !== 'object') continue;
+    for (const [roomNo, rate] of Object.entries(rooms as Record<string, unknown>)) {
+      const n = Number(rate);
+      if (Number.isFinite(n) && n > 0) (out[day] ??= {})[roomNo] = n;
+    }
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** Cloud row -> Room, as the desktop's realtimeSync rooms handler does. */
@@ -209,6 +225,7 @@ export function bookingToRow(
     days: b.days ?? null,
     room_nos: b.roomNos ?? [],
     room_rates: snap ? snap.rates : null,
+    room_night_rates: snap?.nights && Object.keys(snap.nights).length ? snap.nights : null,
     rate_mode: snap ? snap.modeId : null,
     rate_mode_name: snap ? snap.modeName : null,
     advance_total: b.advance ?? 0,

@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Building2, CalendarRange, ChevronRight, IndianRupee, Plus, Shield, Sparkles, Users } from 'lucide-react';
+import { ArrowLeft, Building2, CalendarRange, ChevronRight, IndianRupee, Plus, Shield, Sparkles, Trash2, Users } from 'lucide-react';
 import { ChipSelect, NumberField, Switch, TextField } from '@/components/fields';
 import { Button, Notice, Section, Sheet } from '@/components/ui';
-import { DateTimeField } from '@/components/DateTimeField';
-import { addRateMode, saveEmployee, saveHotelDetails, setActiveRateMode, setSeasonRate, type EmployeeInput } from '@/data/adminWrites';
+import { DateField, DateTimeField } from '@/components/DateTimeField';
+import { addRatePeriod, addRateMode, deleteRatePeriod, setWeekendRule, saveEmployee, saveHotelDetails, setActiveRateMode, setSeasonRate, type EmployeeInput } from '@/data/adminWrites';
 import { useData } from '@/data/store';
 import { useBackHandler } from '@/lib/backStack';
 import { formatRupees } from '@/lib/format';
 import type { Employee } from '@/types';
 import { getRoomRateForMode } from '@/utils/rateModeUtils';
+import { formatDayLabel } from '@/utils/roomDayStatus';
 
-type Page = 'home' | 'seasonRates' | 'employees';
+type Page = 'home' | 'seasonRates' | 'ratePeriods' | 'employees';
 
 function AdminItem({ icon, label, subtitle, onClick, disabled }: { icon: React.ReactNode; label: string; subtitle: string; onClick?: () => void; disabled?: boolean }) {
   return (
@@ -36,7 +37,9 @@ function AdminItem({ icon, label, subtitle, onClick, disabled }: { icon: React.R
 export function AdminScreen({ onClose }: { onClose: () => void }) {
   const [page, setPage] = useState<Page>('home');
   const [sheet, setSheet] = useState<'season' | 'hotel' | 'allowlist' | null>(null);
-  const { rateModes, activeRateModeId, invoiceSettings, employees } = useData();
+  const { rateModes, activeRateModeId, invoiceSettings, employees, rateRules } = useData();
+  const weekendOn = rateRules.some((r) => r.kind === 'weekend' && r.isActive);
+  const periodCount = rateRules.filter((r) => r.kind === 'period').length;
   const activeName = rateModes?.find((m) => m.id === activeRateModeId)?.name ?? 'Normal';
   const activeStaff = employees.filter((e) => !e.deleted_at && e.status !== 'inactive').length;
 
@@ -53,7 +56,7 @@ export function AdminScreen({ onClose }: { onClose: () => void }) {
         >
           <ArrowLeft size={22} />
         </button>
-        <h1 className="flex-1 text-lg font-bold">{page === 'home' ? 'Admin Controls' : page === 'seasonRates' ? 'Season rates' : 'Employees'}</h1>
+        <h1 className="flex-1 text-lg font-bold">{page === 'home' ? 'Admin Controls' : page === 'seasonRates' ? 'Season rates' : page === 'ratePeriods' ? 'Weekends & rate periods' : 'Employees'}</h1>
         <span className="pr-3 text-xs text-muted-foreground">v{__APP_VERSION__}</span>
       </div>
 
@@ -63,7 +66,12 @@ export function AdminScreen({ onClose }: { onClose: () => void }) {
             <Section title="Rates & pricing">
               <AdminItem icon={<Sparkles size={20} />} label={`Season in use: ${activeName}`} subtitle="New bookings use this season's rates. Tap to switch or add a season." onClick={() => setSheet('season')} />
               <AdminItem icon={<IndianRupee size={20} />} label="Season rates" subtitle="Per-night rate of every room in each season" onClick={() => setPage('seasonRates')} />
-              <AdminItem icon={<CalendarRange size={20} />} label="Rate periods" subtitle="Switch seasons by date automatically (coming next)" disabled />
+              <AdminItem
+                icon={<CalendarRange size={20} />}
+                label="Weekends & rate periods"
+                subtitle={`Weekend prices ${weekendOn ? 'on' : 'off'} · ${periodCount} rate period${periodCount === 1 ? '' : 's'}`}
+                onClick={() => setPage('ratePeriods')}
+              />
             </Section>
             <Section title="Staff">
               <AdminItem icon={<Users size={20} />} label="Employees" subtitle={`${activeStaff} active · add, edit, salary, joining date`} onClick={() => setPage('employees')} />
@@ -75,6 +83,7 @@ export function AdminScreen({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {page === 'seasonRates' && <SeasonRates />}
+        {page === 'ratePeriods' && <RatePeriods />}
         {page === 'employees' && <Employees />}
       </div>
 
@@ -136,6 +145,110 @@ function SeasonSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
       </div>
       {error && <div className="text-sm text-destructive">{error}</div>}
     </Sheet>
+  );
+}
+
+/**
+ * Automatic prices by date: weekend (Saturday and Sunday nights) and dated
+ * rate periods, each using a season's rates. A period beats the weekend.
+ * Applies to new bookings in the season in use; made bookings keep prices.
+ */
+function RatePeriods() {
+  const { rateModes, rateRules } = useData();
+  const seasons = (rateModes ?? []).filter((m) => m.id !== 'normal');
+  const names = seasons.map((m) => m.name);
+  const idOf = (name: string) => seasons.find((m) => m.name === name)?.id ?? '';
+  const nameOf = (id: string) => (rateModes ?? []).find((m) => m.id === id)?.name ?? 'Deleted season';
+  const weekend = rateRules.find((r) => r.kind === 'weekend');
+  const periods = rateRules.filter((r) => r.kind === 'period').sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? ''));
+
+  const [name, setName] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [season, setSeason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!rateModes) return <Notice tone="warn">Seasons have not synced to this phone yet. Tap Sync now in the Menu, then try again.</Notice>;
+  if (seasons.length === 0) return <Notice>Add a season first (for example "Weekend" or "Diwali") and set its rates in Season rates.</Notice>;
+
+  const weekendSeason = weekend ? nameOf(weekend.modeId) : '';
+  return (
+    <div className="space-y-5">
+      <Notice>New bookings in the season in use get these prices on matching nights. A rate period beats the weekend. Bookings already made keep their prices.</Notice>
+
+      <Section title="Weekend">
+        <div className="space-y-3 p-3">
+          <Switch
+            label="Weekend prices"
+            hint="Saturday and Sunday nights"
+            checked={!!weekend?.isActive}
+            onChange={(on) => void run(() => setWeekendRule(on, weekend?.modeId ?? seasons[0].id))}
+          />
+          {weekend?.isActive && (
+            <ChipSelect label="Use the rates of" value={names.includes(weekendSeason) ? weekendSeason : ''} options={names} onChange={(n) => n && void run(() => setWeekendRule(true, idOf(n)))} />
+          )}
+        </div>
+      </Section>
+
+      <Section title="Rate periods">
+        {periods.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No rate periods yet.</p>}
+        {periods.map((p) => (
+          <div key={p.id} className="flex items-center gap-3 border-b border-border/50 px-4 py-3 last:border-b-0">
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">{p.name || nameOf(p.modeId)}</div>
+              <div className="text-sm text-muted-foreground">
+                {formatDayLabel(p.startDate ?? '')} to {formatDayLabel(p.endDate ?? '')} · {nameOf(p.modeId)}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Delete rate period"
+              disabled={busy}
+              onClick={() => window.confirm('Delete this rate period? Bookings already made keep their prices.') && void run(() => deleteRatePeriod(p.id))}
+              className="press-scale flex h-11 w-11 items-center justify-center rounded-full text-destructive active:bg-destructive/10"
+            >
+              <Trash2 size={18} />
+            </button>
+          </div>
+        ))}
+      </Section>
+
+      <Section title="Add a rate period">
+        <div className="space-y-3 p-3">
+          <TextField label="Name" hint="optional, e.g. Diwali week" value={name} onChange={setName} />
+          <DateField label="First night" value={from} onChange={setFrom} />
+          <DateField label="Last night" value={to} min={from || undefined} onChange={setTo} />
+          <ChipSelect label="Use the rates of" value={season} options={names} onChange={(n) => setSeason(n)} />
+          <Button
+            className="w-full"
+            disabled={busy || !from || !to || !season}
+            onClick={() =>
+              void run(async () => {
+                await addRatePeriod({ name, startDate: from, endDate: to, modeId: idOf(season) });
+                setName('');
+                setFrom('');
+                setTo('');
+              })
+            }
+          >
+            <Plus size={18} aria-hidden /> Add rate period
+          </Button>
+        </div>
+      </Section>
+      {error && <div className="text-sm text-destructive">{error}</div>}
+    </div>
   );
 }
 

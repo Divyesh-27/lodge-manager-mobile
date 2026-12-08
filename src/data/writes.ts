@@ -1,6 +1,6 @@
 import type { AdvancePayment, BookingRateSnapshot, ExtraCharge } from '@/types';
 import { checkoutColumns, computeBill, defaultBillOptions } from '@/billing/bill';
-import { buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
+import { buildNightRates, buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { snapshotWithOverrides } from '@/screens/booking/rates';
 import { findFirstConflictDate } from '@/utils/roomDayStatus';
 import { advanceReceiptId, nextBillNumber } from './billNumber';
@@ -58,15 +58,30 @@ export interface NewBookingInput {
 
 const ctx = writeContext;
 
-/** The per-night rates to lock into a new booking (the desktop's buildRateSnapshot). */
-export function snapshotForNewBooking(roomNos: string[], modeId?: string, overrides: Record<string, number> = {}): BookingRateSnapshot {
-  const { rooms, rateModes, activeRateModeId, roomModeRates } = useData.getState();
+/**
+ * The per-night rates to lock into a new booking (the desktop's
+ * buildRateSnapshot). With the season in use and a stay given, weekend and
+ * rate-period nights are priced too (the desktop's Registration does the
+ * same). Hand-typed rates drop them: the desk's price is the price.
+ */
+export function snapshotForNewBooking(
+  roomNos: string[],
+  modeId?: string,
+  overrides: Record<string, number> = {},
+  stay?: { checkIn: string; days: number },
+): BookingRateSnapshot {
+  const { rooms, rateModes, activeRateModeId, roomModeRates, rateRules } = useData.getState();
   const state = { rooms, rateModes: rateModes ?? undefined, activeRateModeId, roomModeRates };
   // Without the rate_modes table the phone can only know the Normal rate
   // (rooms.rent), so it locks that and says so (PRD / contract 3).
   const picked = modeId && rateModes ? rateModes.find((m) => m.id === modeId) : undefined;
   const mode = picked ?? (rateModes ? getActiveRateMode(state) : { id: NORMAL_RATE_MODE_ID, name: 'Normal' });
-  return snapshotWithOverrides(buildRateSnapshot(roomNos, mode, state), overrides);
+  let base = buildRateSnapshot(roomNos, mode, state);
+  if (stay && rateModes && mode.id === getActiveRateMode(state).id) {
+    const nights = buildNightRates(roomNos, stay.checkIn, stay.days, base.rates, base.modeId, rateRules, state);
+    if (Object.keys(nights).length) base = { ...base, nights };
+  }
+  return snapshotWithOverrides(base, overrides);
 }
 
 const commit = (c: WriteContext, row: BookingRow, op: 'insert' | 'update' | 'delete', extra?: Record<string, unknown>) =>
@@ -123,7 +138,7 @@ export async function createBooking(input: NewBookingInput, now: Date = new Date
     source: 'mobile',
   };
 
-  const snapshot = snapshotForNewBooking(input.roomNos, input.rateModeId, input.rateOverrides);
+  const snapshot = snapshotForNewBooking(input.roomNos, input.rateModeId, input.rateOverrides, { checkIn: input.checkIn, days: input.days });
   const row = bookingToRow(booking, { deviceId: c.deviceId, snapshot });
   await commit(c, row, 'insert');
   return booking;
@@ -332,7 +347,7 @@ export async function updateBooking(id: string, edit: BookingEdit, now: Date = n
   if (!edit.guestName.trim()) throw new Error('Please enter the guest name.');
   if (edit.roomNos.length === 0) throw new Error('Select at least one room.');
   if (!(edit.days >= 1)) throw new Error('A stay is at least one night.');
-  const snapshot = snapshotForNewBooking(edit.roomNos, edit.rateModeId, edit.rateOverrides);
+  const snapshot = snapshotForNewBooking(edit.roomNos, edit.rateModeId, edit.rateOverrides, { checkIn: edit.checkIn, days: edit.days });
   const advances = edit.advancePayments.filter((p) => p.amount !== 0);
   await patch(
     id,
@@ -364,6 +379,7 @@ export async function updateBooking(id: string, edit: BookingEdit, now: Date = n
         days: edit.days,
         room_nos: edit.roomNos,
         room_rates: snapshot.rates,
+        room_night_rates: snapshot.nights && Object.keys(snapshot.nights).length ? snapshot.nights : null,
         rate_mode: snapshot.modeId,
         rate_mode_name: snapshot.modeName,
         advance_payments: advances,

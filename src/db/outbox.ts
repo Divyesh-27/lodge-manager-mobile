@@ -126,7 +126,7 @@ const ROOM_NO_RE = /^[A-Za-z0-9][A-Za-z0-9 _./-]{0,31}$/;
  * "mode-<uuid>"), season rates ("<mode>:<room>"), rooms (room number) and
  * invoice settings ("default-settings").
  */
-export const CONFIG_ENTITIES = new Set(['rate_modes', 'room_mode_rates', 'rooms', 'invoice_settings']);
+export const CONFIG_ENTITIES = new Set(['rate_modes', 'room_mode_rates', 'rate_rules', 'rooms', 'invoice_settings']);
 const CONFIG_ID_RE = /^[A-Za-z0-9][A-Za-z0-9 _./:-]{0,80}$/;
 const validEntityId = (entity: string, id: string) =>
   UUID_RE.test(id) || (entity === ROOM_STATUS_ENTITY && ROOM_NO_RE.test(id)) || (CONFIG_ENTITIES.has(entity) && CONFIG_ID_RE.test(id));

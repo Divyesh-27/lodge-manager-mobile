@@ -38,6 +38,8 @@ export interface BookingRow extends Bookkeeping {
   days: number | string | null;
   room_nos: string[] | null;
   room_rates: Record<string, number> | null;
+  /** Nights priced differently (weekend / rate period): day -> room -> rate. */
+  room_night_rates?: Record<string, Record<string, number>> | null;
   rate_mode: string | null;
   rate_mode_name?: string | null; // contract 2.1
   advance_total: number | string | null;
@@ -128,6 +130,18 @@ export interface RateModeRow extends Bookkeeping {
   name: string;
   is_active: boolean | null;
   sort_order: number | null;
+}
+
+/** Weekend (Sat + Sun nights) or a dated rate period; a period beats the weekend. */
+export interface RateRuleRow extends Bookkeeping {
+  id: string;
+  kind: 'weekend' | 'period';
+  name: string | null;
+  mode_id: string;
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean | null;
+  deleted_at: string | null;
 }
 
 export interface RoomModeRateRow extends Bookkeeping {
@@ -292,6 +306,7 @@ export interface CloudTables {
   invoice_settings: InvoiceSettingsRow;
   rate_modes: RateModeRow;
   room_mode_rates: RoomModeRateRow;
+  rate_rules: RateRuleRow;
   staff_roles: StaffRoleRow;
   shifts: ShiftRow;
   employees: EmployeeRow;
@@ -325,6 +340,7 @@ export const CLOUD_TABLES: CloudTable[] = [
   'invoice_settings',
   'rate_modes',
   'room_mode_rates',
+  'rate_rules',
   'bookings',
   ...STAFF_TABLES,
   'revenue_daily',
@@ -337,4 +353,4 @@ export const CLOUD_TABLES: CloudTable[] = [
  */
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
-export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', ...STAFF_TABLES, 'revenue_daily']);
+export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', ...STAFF_TABLES, 'revenue_daily']);

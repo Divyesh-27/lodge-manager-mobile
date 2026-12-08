@@ -33,7 +33,27 @@ export interface BookingRateSnapshot {
   modeName: string;
   /** roomNo -> per-night rate locked in when the booking was created */
   rates: Record<string, number>;
+  /**
+   * Nights priced differently from `rates` (weekend or rate period):
+   * "YYYY-MM-DD" (the night's date) -> roomNo -> rate. Absent on older bookings.
+   */
+  nights?: Record<string, Record<string, number>>;
   created_at: string;
+}
+
+/**
+ * Automatic pricing by date. 'weekend': Saturday and Sunday nights use modeId.
+ * 'period': nights from startDate to endDate (inclusive, YYYY-MM-DD) use
+ * modeId. A period beats the weekend rule.
+ */
+export interface RateRule {
+  id: string;
+  kind: 'weekend' | 'period';
+  name?: string;
+  modeId: string;
+  startDate?: string;
+  endDate?: string;
+  isActive: boolean;
 }
 
 export type RoomStatusType = 'available' | 'occupied' | 'reserved' | 'cleaning' | 'maintenance';

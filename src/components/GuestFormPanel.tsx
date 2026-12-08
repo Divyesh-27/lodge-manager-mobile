@@ -42,10 +42,12 @@ export function GuestFormPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  const [usage, setUsage] = useState<cloud.GuestFormUsage | null>(null);
 
   const load = useCallback(async () => {
     try {
       setForms(await cloud.fetchGuestForms([booking.id]));
+      setUsage(await cloud.guestFormUsage());
     } catch {
       /* offline: the panel still offers to send */
     }
@@ -107,6 +109,7 @@ export function GuestFormPanel({
         device: deviceId,
       });
       upsert(created);
+      setUsage((u) => (u ? { ...u, used: u.used + 1 } : u));
       const text = formMessage(booking.guestName ?? '', hotelName, formLink(token));
       const phone = whatsAppNumber(booking.mobile);
       if (phone) await sendTextOnWhatsApp(phone, text);
@@ -198,7 +201,7 @@ export function GuestFormPanel({
 
       {!submitted && (
         <div className="grid grid-cols-[1fr_auto] gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => void send()}>
+          <Button variant="secondary" disabled={busy || (!!usage && usage.limit > 0 && usage.used >= usage.limit)} onClick={() => void send()}>
             <Send size={16} aria-hidden /> {busy ? 'Sending…' : filled ? 'Send the form again' : form ? 'Send a new link' : 'Send form to guest'}
           </Button>
           {live && (
@@ -207,6 +210,13 @@ export function GuestFormPanel({
             </Button>
           )}
         </div>
+      )}
+      {usage && usage.limit > 0 && !submitted && (
+        <p className={`text-xs ${usage.used >= usage.limit ? 'text-destructive' : 'text-muted-foreground'}`}>
+          {usage.used >= usage.limit
+            ? `All ${usage.limit} guest forms for this month are used. They open again on the 1st.`
+            : `${usage.used} of ${usage.limit} guest forms used this month.`}
+        </p>
       )}
       {!form && !submitted && (
         <p className="text-xs text-muted-foreground">The guest fills in their details and ID photo on their own phone. Works for 5 minutes after opening, 30 once they start typing.</p>

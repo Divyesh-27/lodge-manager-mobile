@@ -1,4 +1,4 @@
-import type { EmployeeRow, InvoiceSettingsRow, RateModeRow, RoomModeRateRow, RoomRow } from './cloudRows';
+import type { EmployeeRow, InvoiceSettingsRow, RateModeRow, RateRuleRow, RoomModeRateRow, RoomRow } from './cloudRows';
 import { cachedRow, commitRow, writeContext, type WriteContext } from './writeCore';
 
 /**
@@ -34,6 +34,59 @@ export async function setActiveRateMode(modeId: string, now: Date = new Date()):
     if (!!m.is_active === shouldBeActive) continue;
     await commitRow(c, { table: 'rate_modes', entity: 'rate_modes', row: { ...m, is_active: shouldBeActive, ...stamp(c, m.version, now) } as RateModeRow, op: 'update' });
   }
+}
+
+/**
+ * Weekend prices: Saturday and Sunday nights of new bookings use `modeId`'s
+ * rates. One shared row, id "weekend", the same as the desktop's.
+ */
+export async function setWeekendRule(on: boolean, modeId: string, now: Date = new Date()): Promise<void> {
+  if (!modeId) throw new Error('Pick the season to use on weekends.');
+  const c = await writeContext();
+  const old = await cachedRow<RateRuleRow>(c, 'rate_rules', 'weekend');
+  const row: RateRuleRow = {
+    id: 'weekend',
+    kind: 'weekend',
+    name: 'Weekend',
+    mode_id: modeId,
+    start_date: null,
+    end_date: null,
+    is_active: on,
+    deleted_at: null,
+    created_at: old?.created_at ?? now.toISOString(),
+    ...stamp(c, old?.version, now),
+  } as RateRuleRow;
+  await commitRow(c, { table: 'rate_rules', entity: 'rate_rules', row, op: old ? 'update' : 'insert' });
+}
+
+/** A rate period: nights from `startDate` to `endDate` (inclusive) use `modeId`. */
+export async function addRatePeriod(input: { name: string; startDate: string; endDate: string; modeId: string }, now: Date = new Date()): Promise<void> {
+  if (!input.startDate || !input.endDate) throw new Error('Pick the first and last night.');
+  if (input.endDate < input.startDate) throw new Error('The last night is before the first night.');
+  if (!input.modeId) throw new Error('Pick a season.');
+  const c = await writeContext();
+  const row = {
+    id: `period-${crypto.randomUUID()}`,
+    kind: 'period',
+    name: input.name.trim() || null,
+    mode_id: input.modeId,
+    start_date: input.startDate,
+    end_date: input.endDate,
+    is_active: true,
+    deleted_at: null,
+    created_at: now.toISOString(),
+    ...stamp(c, 1, now),
+  } as RateRuleRow;
+  await commitRow(c, { table: 'rate_rules', entity: 'rate_rules', row, op: 'insert' });
+}
+
+/** Removes a rate period on every device (kept as a deleted row so devices hear of it). */
+export async function deleteRatePeriod(id: string, now: Date = new Date()): Promise<void> {
+  const c = await writeContext();
+  const old = await cachedRow<RateRuleRow>(c, 'rate_rules', id);
+  if (!old) return;
+  const row = { ...old, is_active: false, deleted_at: now.toISOString(), ...stamp(c, old.version, now) } as RateRuleRow;
+  await commitRow(c, { table: 'rate_rules', entity: 'rate_rules', row, op: 'update' });
 }
 
 /** A new season (e.g. "Christmas"). Its rates start as the Normal rates until set. */
