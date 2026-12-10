@@ -20,6 +20,7 @@ import { whatsAppNumber } from '@/print/whatsapp';
 import { sendTextOnWhatsApp, shareText } from '@/print/deliver';
 import { confirmMissingDetails } from '@/screens/booking/validate';
 import { Button } from './ui';
+import { useBackHandler } from '@/lib/backStack';
 
 /**
  * Guest self-registration on a booking: send the form link on WhatsApp,
@@ -145,6 +146,9 @@ export function GuestFormPanel({
   const submitted = filled?.status === 'submitted';
   const [showAnswers, setShowAnswers] = useState(false);
   const [zoom, setZoom] = useState<string | null>(null);
+  const closeZoom = useCallback(() => setZoom(null), []);
+  // Android back closes the photo first, not the booking.
+  useBackHandler(zoom !== null, closeZoom);
 
   return (
     <div className="space-y-3 rounded-xl border bg-card p-4">

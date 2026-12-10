@@ -15,6 +15,7 @@ import {
   TriangleAlert,
   Users,
   X,
+  Bell,
 } from 'lucide-react';
 import { Button, Row, Section } from '@/components/ui';
 import { SyncChip } from '@/components/SyncChip';
@@ -29,7 +30,7 @@ import type { SyncStatus } from '@/sync/useSyncStatus';
 import type { ThemePref } from '@/theme/theme';
 import { checkForUpdate, downloadUpdate, installUpdate, useUpdate, type UpdateState } from '@/update/updater';
 
-export type SidebarPage = 'staff' | 'history' | 'revenue' | 'admin' | 'cloud-check' | 'needs-attention';
+export type SidebarPage = 'staff' | 'history' | 'revenue' | 'admin' | 'cloud-check' | 'needs-attention' | 'notifications';
 
 const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'system', label: 'System', Icon: SunMoon },
@@ -188,6 +189,7 @@ export function Sidebar({
             <NavItem icon={<Clock size={20} />} label="History" subtitle="Past bookings and changes" onClick={() => go('history')} />
             <NavItem icon={<ChartColumn size={20} />} label="Revenue" subtitle="Daily, monthly, yearly earnings" onClick={() => go('revenue')} />
             <NavItem icon={<CloudCheck size={20} />} label="Cloud Check" subtitle="Phone vs cloud row counts" onClick={() => go('cloud-check')} />
+            <NavItem icon={<Bell size={20} />} label="Notifications" subtitle="Arrivals, checkouts, new bookings" onClick={() => go('notifications')} />
           </div>
 
           {/* Sync status */}

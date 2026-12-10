@@ -14,6 +14,8 @@ export interface MobileBookingExtras {
   idPhotoUploadedAt?: string;
   cancelledAt?: string;
   cancelReason?: string;
+  /** Device that last wrote the row (phone or desktop id); for "new booking" alerts. */
+  device?: string;
 }
 
 export type MobileBooking = Booking & MobileBookingExtras;
@@ -76,6 +78,7 @@ export function bookingFromRow(row: BookingRow): MobileBooking {
     idPhotoUploadedAt: row.id_photo_uploaded_at ?? undefined,
     cancelledAt: row.cancelled_at ?? undefined,
     cancelReason: row.cancel_reason ?? undefined,
+    device: row.device ?? undefined,
   };
   return b;
 }

@@ -1,7 +1,7 @@
 {
   "name": "lodge-manager-mobile",
   "private": true,
-  "version": "1.8.0",
+  "version": "1.9.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -21,6 +21,7 @@
     "@capacitor/app": "8.1.2",
     "@capacitor/core": "8.6.2",
     "@capacitor/filesystem": "8.1.6",
+    "@capacitor/local-notifications": "8.3.1",
     "@capacitor/network": "8.0.1",
     "@capacitor/share": "8.0.3",
     "@fontsource/inter": "5.3.0",

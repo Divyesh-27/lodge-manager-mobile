@@ -374,6 +374,9 @@ export async function guestIdPhotoLinks(paths: string[], seconds = 300): Promise
   return (data ?? []).map((d) => d.signedUrl).filter((u): u is string => !!u);
 }
 
+/** The fields an alert needs from a guest form row. */
+export type GuestFormLike = Pick<GuestFormRow, 'id' | 'status' | 'booking_id' | 'room_nos' | 'data'>;
+
 /** Live updates of guest forms while a booking is open on screen. */
 export function watchGuestForms(onRow: (row: GuestFormRow) => void): () => void {
   if (!supabase) return () => undefined;

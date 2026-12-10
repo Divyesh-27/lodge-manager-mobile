@@ -26,6 +26,8 @@ import type { MobileBooking } from '@/data/mappers';
 import { CloudCheckSheet } from '@/screens/CloudCheckSheet';
 import { NeedsAttentionSheet } from '@/screens/NeedsAttentionSheet';
 import { startSync, stopSync } from '@/sync/engine';
+import { NotificationsSheet } from '@/screens/NotificationsSheet';
+import { askAlertPermission, clearAlerts, startAlerts } from '@/notify/notify';
 import { useSyncStatus } from '@/sync/useSyncStatus';
 import { useTheme } from '@/theme/theme';
 
@@ -87,10 +89,24 @@ export default function App() {
       return () => stopSync();
     }
     if (auth.status === 'signedOut') {
+      void clearAlerts();
       resetData();
       setTab('dashboard');
     }
     return undefined;
+  }, [auth.status]);
+
+  // Phone notifications (arrivals, checkouts, day summary, new bookings,
+  // guest forms). Android asks once for permission after sign-in.
+  const openRoomRef = useRef(openRoom);
+  openRoomRef.current = openRoom;
+  useEffect(() => {
+    if (auth.status !== 'signedIn') return undefined;
+    if (!localStorage.getItem('alert_permission_asked')) {
+      localStorage.setItem('alert_permission_asked', '1');
+      void askAlertPermission().catch(() => undefined);
+    }
+    return startAlerts((roomNo) => openRoomRef.current(roomNo));
   }, [auth.status]);
 
   // Android back: overlay -> sidebar -> other tab -> Dashboard -> leave.
@@ -207,6 +223,7 @@ export default function App() {
       {overlay === 'admin' && <AdminScreen onClose={() => setOverlay(null)} />}
       <CloudCheckSheet open={overlay === 'cloud-check'} onClose={() => setOverlay(null)} />
       <NeedsAttentionSheet open={overlay === 'needs-attention'} onClose={() => setOverlay(null)} />
+      <NotificationsSheet open={overlay === 'notifications'} onClose={() => setOverlay(null)} />
 
       {newBooking && (
         <BookingForm
