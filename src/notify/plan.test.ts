@@ -54,3 +54,20 @@ describe('alert planning', () => {
     expect(guestFormAlert({ id: 'f', booking_id: 'c', room_nos: ['201'], data: { guest_name: 'Asha' } }, now).title).toBe('Guest form filled: Asha');
   });
 });
+
+describe('checkout-first alerts', () => {
+  it('reminds at 9, 12, 3, 6 and 9 until the arrival day ends, only while the guest is not out', () => {
+    // Friday 11 Dec, 2:42 PM. Omkar was due out today; Sunil arrives tomorrow.
+    const at = new Date(2026, 11, 11, 14, 42);
+    const omkar = b({ id: 'o', guestName: 'Omkar', roomNos: ['207'], checkIn: '2026-12-10T10:00', days: 1, isReservation: false });
+    const sunil = b({ id: 's', guestName: 'Sunil', roomNos: ['207'], checkIn: '2026-12-12T14:00', days: 1, isReservation: true });
+    const only = { arrival: false, checkout: false, summary: false, newBooking: false, guestForm: false, clash: true };
+    const plan = planAlerts([omkar, sunil], at, only);
+    expect(plan.map((a) => `${a.at.getDate()} ${a.at.getHours()}`)).toEqual(['11 15', '11 18', '11 21', '12 9', '12 12', '12 15', '12 18', '12 21']);
+    expect(plan[0].title).toBe('Room 207: check out Omkar first');
+    expect(plan[0].body).toBe('Omkar is not checked out. Sunil arrives tomorrow, 2:00 PM.');
+    // Checked out (no longer an open booking): nothing to remind.
+    expect(planAlerts([sunil], at, only)).toEqual([]);
+  });
+});
+

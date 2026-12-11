@@ -126,3 +126,74 @@ export function getAvailableRoomsForPeriod(
     return true;
   });
 }
+
+// ---------- live status and change-over clashes (11 Dec 2026) ----------
+
+/**
+ * A checked-in guest whose checkout day has come (or passed) but who has not
+ * been checked out yet. getRoomStatusOnDate frees the room on the checkout
+ * day; the guest is still in it until the desk checks them out.
+ */
+export function isStayDueOut(b: Booking, todayStr: string = normalizeToDayStr(new Date())): boolean {
+  return !b.isReservation && getCheckoutDayStr(b.checkIn, b.days || 1) <= todayStr;
+}
+
+/**
+ * What a room is right now, for live counts (dashboards): like
+ * getRoomStatusOnDate for today, except a guest who is due out but not yet
+ * checked out still makes the room occupied.
+ */
+export function getRoomStatusNow(
+  roomNo: string,
+  bookings: Booking[],
+  roomStatus: Record<string, string | undefined>,
+  now: Date = new Date()
+): RoomStatusType {
+  const todayStr = normalizeToDayStr(now);
+  if (bookings.some(b => b.roomNos.includes(roomNo) && isStayDueOut(b, todayStr))) return 'occupied';
+  return getRoomStatusOnDate(roomNo, todayStr, bookings, roomStatus);
+}
+
+export interface CheckoutClash {
+  roomNo: string;
+  /** The guest still in the room, due out today or earlier. */
+  staying: Booking;
+  /** The next reservation for the room, arriving today or tomorrow. */
+  arriving: Booking;
+  /** Days the staying guest is past their checkout day (0 = due today). */
+  overdueDays: number;
+}
+
+/**
+ * Rooms where the guest has not been checked out and the next guest arrives
+ * today or tomorrow. Clears itself once the staying guest is checked out.
+ */
+export function getCheckoutClashes(bookings: Booking[], now: Date = new Date()): CheckoutClash[] {
+  const todayStr = normalizeToDayStr(now);
+  const t = todayStr.split('-').map(Number);
+  const tomorrow = new Date(t[0], t[1] - 1, t[2] + 1);
+  const tomorrowStr = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+  const clashes: CheckoutClash[] = [];
+  for (const staying of bookings) {
+    if (staying.isReservation) continue;
+    const outDay = getCheckoutDayStr(staying.checkIn, staying.days || 1);
+    // Due out today or earlier, or due tomorrow with the next guest also tomorrow.
+    if (!outDay || outDay > tomorrowStr) continue;
+    for (const roomNo of staying.roomNos) {
+      const next = bookings
+        .filter(b => b.isReservation && b.id !== staying.id && b.roomNos.includes(roomNo))
+        .filter(b => {
+          const inDay = normalizeToDayStr(b.checkIn);
+          return inDay >= normalizeToDayStr(staying.checkIn) && inDay <= tomorrowStr;
+        })
+        .sort((a, b) => normalizeToDayStr(a.checkIn).localeCompare(normalizeToDayStr(b.checkIn)))[0];
+      // A guest due out tomorrow only clashes if the next guest is also tomorrow
+      // (that is the normal change-over); due today or overdue always counts.
+      if (!next) continue;
+      if (outDay > todayStr && normalizeToDayStr(next.checkIn) > todayStr && outDay !== normalizeToDayStr(next.checkIn)) continue;
+      const overdueDays = Math.max(0, Math.round((Date.parse(todayStr) - Date.parse(outDay)) / 86_400_000));
+      clashes.push({ roomNo, staying, arriving: next, overdueDays });
+    }
+  }
+  return clashes.sort((a, b) => normalizeToDayStr(a.arriving.checkIn).localeCompare(normalizeToDayStr(b.arriving.checkIn)) || a.roomNo.localeCompare(b.roomNo));
+}

@@ -1,4 +1,4 @@
-import { getCheckoutDayStr, normalizeToDayStr } from '@/utils/availabilityUtils';
+import { getCheckoutClashes, getCheckoutDayStr, normalizeToDayStr, type CheckoutClash } from '@/utils/availabilityUtils';
 import { formatTimeOf } from '@/lib/datetime';
 import type { MobileBooking } from '@/data/mappers';
 
@@ -8,7 +8,7 @@ import type { MobileBooking } from '@/data/mappers';
  * bookings on every sync, so they fire even when the app is closed.
  */
 
-export type AlertKind = 'arrival' | 'checkout' | 'summary' | 'newBooking' | 'guestForm';
+export type AlertKind = 'arrival' | 'checkout' | 'summary' | 'newBooking' | 'guestForm' | 'clash';
 
 export interface AlertSettings {
   arrival: boolean;
@@ -16,9 +16,14 @@ export interface AlertSettings {
   summary: boolean;
   newBooking: boolean;
   guestForm: boolean;
+  /** Guest not checked out while the next guest arrives today or tomorrow. */
+  clash: boolean;
 }
 
-export const DEFAULT_ALERTS: AlertSettings = { arrival: true, checkout: true, summary: true, newBooking: true, guestForm: true };
+export const DEFAULT_ALERTS: AlertSettings = { arrival: true, checkout: true, summary: true, newBooking: true, guestForm: true, clash: true };
+
+/** Clash reminders repeat at these hours (local) until the guest is checked out. */
+export const CLASH_HOURS = [9, 12, 15, 18, 21];
 
 export interface PlannedAlert {
   /** Android notification id: a stable positive 31-bit number per alert. */
@@ -121,7 +126,37 @@ export function planAlerts(bookings: MobileBooking[], now: Date, settings: Alert
     }
   }
 
+  if (settings.clash) {
+    for (const c of getCheckoutClashes(live, now)) {
+      const lastDay = parseLocal(normalizeToDayStr(c.arriving.checkIn));
+      if (!lastDay) continue;
+      for (let i = 0; i <= 2; i++) {
+        for (const h of CLASH_HOURS) {
+          const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, 0, 0, 0);
+          if (at <= now || dayStr(at) > dayStr(lastDay)) continue;
+          out.push({ ...clashAlert(c, at), id: alertId(`clash:${c.roomNo}:${c.staying.id}:${at.getTime()}`), at });
+        }
+      }
+    }
+  }
+
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/** "Room 207: check out Omkar first" — the next guest is due. */
+export function clashAlert(c: CheckoutClash, now: Date): PlannedAlert {
+  const arriveDay = normalizeToDayStr(c.arriving.checkIn);
+  const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const when = arriveDay === dayStr(now) ? 'today' : arriveDay === dayStr(tm) ? 'tomorrow' : arriveDay.split('-').reverse().join('-');
+  const time = formatTimeOf(c.arriving.checkIn);
+  return {
+    id: alertId(`clash:${c.roomNo}:${c.staying.id}`),
+    kind: 'clash',
+    at: now,
+    title: `Room ${c.roomNo}: check out ${c.staying.guestName} first`,
+    body: `${c.staying.guestName} is not checked out${c.overdueDays > 0 ? ` (${c.overdueDays} day${c.overdueDays === 1 ? '' : 's'} overdue)` : ''}. ${c.arriving.guestName} arrives ${when}${time ? `, ${time}` : ''}.`,
+    bookingId: c.staying.id,
+  };
 }
 
 /**

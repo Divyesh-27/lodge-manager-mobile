@@ -8,6 +8,7 @@ import type { AlertSettings } from '@/notify/plan';
 const ITEMS: { key: keyof AlertSettings; label: string; hint: string }[] = [
   { key: 'arrival', label: 'Guest arriving', hint: 'An hour before a reservation checks in' },
   { key: 'checkout', label: 'Checkout due', hint: 'When a staying guest is due out' },
+  { key: 'clash', label: 'Checkout first', hint: 'Guest not checked out and the next guest arrives today or tomorrow; repeats until done' },
   { key: 'summary', label: 'Morning summary', hint: "8 AM: today's arrivals and checkouts" },
   { key: 'newBooking', label: 'New booking from another device', hint: 'Shown when the app has been opened recently' },
   { key: 'guestForm', label: 'Guest form filled', hint: 'A guest sent their details by the form link' },

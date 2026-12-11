@@ -1,6 +1,6 @@
 import { useCountUp } from '@/lib/motion';
 import { useMemo, useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, LogOut, X } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { SyncChip } from '@/components/SyncChip';
 import { Button, Empty, Notice, Row, STATE_BG, Section } from '@/components/ui';
@@ -9,45 +9,67 @@ import { formatRupees } from '@/lib/format';
 import { useToday } from '@/lib/useToday';
 import type { SyncStatus } from '@/sync/useSyncStatus';
 import type { RoomStatusType } from '@/types';
-import { getRoomStatusOnDate } from '@/utils/availabilityUtils';
+import { getCheckoutClashes, getRoomStatusNow, normalizeToDayStr } from '@/utils/availabilityUtils';
+import { formatTimeOf } from '@/lib/datetime';
 import { getActiveRateMode, getActiveRoomRate } from '@/utils/rateModeUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 
-const COUNTS: { key: RoomStatusType; label: string; cls: string }[] = [
-  { key: 'occupied', label: 'Occupied', cls: 'occupied' },
-  { key: 'reserved', label: 'Reserved', cls: 'reserved' },
-  { key: 'available', label: 'Available', cls: 'free' },
-  { key: 'cleaning', label: 'Cleaning', cls: 'cleaning' },
-  { key: 'maintenance', label: 'Maintenance', cls: 'maintenance' },
+type CountKey = RoomStatusType | 'clash';
+
+const COUNTS: { key: CountKey; label: string; dot: string }[] = [
+  { key: 'occupied', label: 'Occupied', dot: STATE_BG.occupied },
+  { key: 'reserved', label: 'Reserved', dot: STATE_BG.reserved },
+  { key: 'available', label: 'Available', dot: STATE_BG.free },
+  { key: 'cleaning', label: 'Cleaning', dot: STATE_BG.cleaning },
+  { key: 'maintenance', label: 'Maintenance', dot: STATE_BG.maintenance },
+  // Guest not checked out yet while the next guest arrives today or tomorrow.
+  { key: 'clash', label: 'Checkout first', dot: 'bg-amber-500' },
 ];
+
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** "today, 2:00 PM" / "tomorrow, 12:00 PM" / "13-12-2026" for a check-in. */
+function whenLabel(checkIn: string, today: string): string {
+  const day = normalizeToDayStr(checkIn);
+  const t = today.split('-').map(Number);
+  const tm = new Date(t[0], t[1] - 1, t[2] + 1);
+  const tomorrow = `${tm.getFullYear()}-${String(tm.getMonth() + 1).padStart(2, '0')}-${String(tm.getDate()).padStart(2, '0')}`;
+  const time = formatTimeOf(checkIn);
+  const d = day === today ? 'today' : day === tomorrow ? 'tomorrow' : formatDayLabel(day);
+  return time ? `${d}, ${time}` : d;
+}
 
 export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpenRoom?: (roomNo: string) => void }) {
   const today = useToday();
   const { rooms, bookings, roomStatus, rateModes, activeRateModeId, roomModeRates, cacheLoaded, lastSyncAt } = useData();
 
-  // Same rule as the desktop Dashboard: getRoomStatusOnDate for today.
+  // Same rule as the desktop Dashboard: who is in each room right now (a guest
+  // due out but not checked out still occupies it).
   const statusByRoom = useMemo(
-    () => new Map(rooms.map((r) => [r.roomNo, getRoomStatusOnDate(r.roomNo, today, bookings, roomStatus)])),
+    () => new Map(rooms.map((r) => [r.roomNo, getRoomStatusNow(r.roomNo, bookings, roomStatus)])),
     [rooms, bookings, roomStatus, today],
   );
+  const clashes = useMemo(() => getCheckoutClashes(bookings), [bookings, today]);
+  const clashRooms = useMemo(() => new Set(clashes.map((c) => c.roomNo)), [clashes]);
   const counts = useMemo(() => {
-    const c: Record<RoomStatusType, number> = { available: 0, occupied: 0, reserved: 0, cleaning: 0, maintenance: 0 };
+    const c: Record<CountKey, number> = { available: 0, occupied: 0, reserved: 0, cleaning: 0, maintenance: 0, clash: clashRooms.size };
     for (const st of statusByRoom.values()) c[st]++;
     return c;
-  }, [statusByRoom]);
+  }, [statusByRoom, clashRooms]);
 
   // Tapping a count card shows only the rooms in that state; tap it again or "Show all" to clear.
-  const [filter, setFilter] = useState<RoomStatusType | null>(null);
+  const [filter, setFilter] = useState<CountKey | null>(null);
+  const matches = (roomNo: string) => !filter || (filter === 'clash' ? clashRooms.has(roomNo) : statusByRoom.get(roomNo) === filter);
   const [ratesOpen, setRatesOpen] = useState(false);
 
   const byCategory = useMemo(() => {
     const groups = new Map<string, typeof rooms>();
     for (const r of rooms) {
-      if (filter && statusByRoom.get(r.roomNo) !== filter) continue;
+      if (!matches(r.roomNo)) continue;
       (groups.get(r.category) ?? groups.set(r.category, []).get(r.category)!).push(r);
     }
     return [...groups.entries()];
-  }, [rooms, filter, statusByRoom]);
+  }, [rooms, filter, statusByRoom, clashRooms]);
   const filterLabel = COUNTS.find((c) => c.key === filter)?.label;
 
   const rateState = { rooms, rateModes: rateModes ?? undefined, activeRateModeId, roomModeRates };
@@ -57,9 +79,12 @@ export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpen
     <div className="flex h-full flex-col">
       <ScreenHeader title="Dashboard" right={<SyncChip chip={sync.chip} />} />
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
-        <div className="flex items-baseline justify-between px-1">
-          <div className="text-2xl font-bold">{formatDayLabel(today)}</div>
-          <div className="text-sm text-muted-foreground">{rooms.length} rooms</div>
+        <div className="flex items-end justify-between px-1">
+          <div>
+            <div className="text-sm font-medium text-muted-foreground">{WEEKDAY[new Date(`${today}T12:00`).getDay()]}</div>
+            <div className="text-2xl font-bold tabular-nums">{formatDayLabel(today)}</div>
+          </div>
+          <div className="pb-0.5 text-sm text-muted-foreground">{rooms.length} rooms</div>
         </div>
 
         {cacheLoaded && rooms.length === 0 && (
@@ -71,30 +96,59 @@ export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpen
         <div className="grid grid-cols-2 gap-3">
           {COUNTS.map((c) => {
             const on = filter === c.key;
+            const alert = c.key === 'clash' && counts.clash > 0;
             return (
               <button
                 key={c.key}
                 type="button"
                 aria-pressed={on}
                 onClick={() => setFilter(on ? null : c.key)}
-                className={`flex min-h-[72px] items-center gap-3 rounded-xl border px-4 text-left active:bg-secondary ${
-                  on ? 'border-accent bg-accent/10 ring-2 ring-accent' : 'bg-card'
+                className={`press-scale flex min-h-[76px] items-center gap-3 rounded-2xl border px-4 text-left transition-colors active:bg-secondary ${
+                  on ? 'border-accent bg-accent/10 ring-2 ring-accent' : alert ? 'border-amber-500/60 bg-amber-500/10' : 'bg-card'
                 }`}
               >
-                <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${STATE_BG[c.cls as keyof typeof STATE_BG]}`} aria-hidden />
-                <span>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${alert ? 'bg-amber-500/20' : 'bg-secondary'}`} aria-hidden>
+                  <span className={`h-3 w-3 rounded-full ${c.dot}`} />
+                </span>
+                <span className="min-w-0">
                   <span className="block text-2xl font-bold leading-none tabular-nums"><CountUp value={counts[c.key]} /></span>
-                  <span className="block text-sm text-muted-foreground">{c.label}</span>
+                  <span className={`mt-1 block truncate text-sm ${alert ? 'font-semibold text-amber-500' : 'text-muted-foreground'}`}>{c.label}</span>
                 </span>
               </button>
             );
           })}
-          {filter && (
-            <Button variant="outline" onClick={() => setFilter(null)} className="min-h-[72px]">
-              <X size={18} aria-hidden /> Show all
-            </Button>
-          )}
         </div>
+        {filter && (
+          <Button variant="outline" onClick={() => setFilter(null)} className="w-full">
+            <X size={18} aria-hidden /> Show all rooms
+          </Button>
+        )}
+
+        {clashes.length > 0 && (!filter || filter === 'clash') && (
+          <section className="screen-in overflow-hidden rounded-2xl border border-amber-500/50 bg-amber-500/5">
+            <div className="flex items-center gap-2 px-4 pb-1 pt-3 text-sm font-semibold uppercase tracking-wide text-amber-500">
+              <LogOut size={16} aria-hidden /> Checkout first
+            </div>
+            {clashes.map((c) => (
+              <button
+                key={`${c.roomNo}:${c.staying.id}`}
+                type="button"
+                onClick={() => onOpenRoom?.(c.roomNo)}
+                className="flex w-full items-center gap-3 border-t border-amber-500/20 px-4 py-3 text-left first:border-t-0 active:bg-amber-500/10"
+              >
+                <span className="flex h-12 w-14 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-lg font-bold tabular-nums">{c.roomNo}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{c.staying.guestName} not checked out</span>
+                  <span className="block truncate text-sm text-muted-foreground">
+                    {c.overdueDays > 0 ? `${c.overdueDays} day${c.overdueDays === 1 ? '' : 's'} overdue · ` : ''}
+                    {c.arriving.guestName} arrives {whenLabel(c.arriving.checkIn, today)}
+                  </span>
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-muted-foreground" aria-hidden />
+              </button>
+            ))}
+          </section>
+        )}
 
         {filter && byCategory.length === 0 && rooms.length > 0 && <Empty>No {filterLabel?.toLowerCase()} rooms today.</Empty>}
 
@@ -106,20 +160,25 @@ export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpen
                   <span className="text-sm font-semibold">{cat}</span>
                   <span className="text-sm text-muted-foreground">{list.length}</span>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                {/* Equal boxes: four to a row, every box the same size. */}
+                <div className="grid grid-cols-4 gap-2">
                   {list.map((r) => {
                     const st = statusByRoom.get(r.roomNo)!;
                     const key = st === 'available' ? 'free' : st;
+                    const clash = clashRooms.has(r.roomNo);
                     return (
                       <button
                         type="button"
                         key={r.roomNo}
                         onClick={() => onOpenRoom?.(r.roomNo)}
-                        aria-label={`Room ${r.roomNo}, ${st}`}
-                        className="press-scale inline-flex min-h-touch items-center gap-1.5 rounded-lg border bg-background px-3 text-base font-semibold active:bg-secondary"
+                        aria-label={`Room ${r.roomNo}, ${st}${clash ? ', checkout first' : ''}`}
+                        className={`press-scale relative flex h-14 w-full items-center justify-center gap-1.5 rounded-xl border text-base font-semibold tabular-nums active:bg-secondary ${
+                          clash ? 'border-amber-500/70 bg-amber-500/10' : 'bg-background'
+                        }`}
                       >
-                        <span className={`h-2.5 w-2.5 rounded-full ${STATE_BG[key as keyof typeof STATE_BG]}`} aria-hidden />
+                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${STATE_BG[key as keyof typeof STATE_BG]}`} aria-hidden />
                         {r.roomNo}
+                        {clash && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
                       </button>
                     );
                   })}

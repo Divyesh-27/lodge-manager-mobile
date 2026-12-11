@@ -3,7 +3,9 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { useData } from '@/data/store';
 import type { MobileBooking } from '@/data/mappers';
 import * as cloud from '@/sync/cloud';
+import { getCheckoutClashes } from '@/utils/availabilityUtils';
 import {
+  clashAlert,
   DEFAULT_ALERTS,
   guestFormAlert,
   newBookingAlert,
@@ -30,7 +32,8 @@ const SETTINGS_KEY = 'alert_settings_v1';
 const SEEN_KEY = 'alert_seen_bookings_v1';
 const FORMS_KEY = 'alert_seen_forms_v1';
 const PLAN_KEY = 'alert_plan_v1';
-const SCHEDULED_KINDS: AlertKind[] = ['arrival', 'checkout', 'summary'];
+const SCHEDULED_KINDS: AlertKind[] = ['arrival', 'checkout', 'summary', 'clash'];
+const CLASH_KEY = 'alert_seen_clashes_v1';
 
 const native = () => Capacitor.isNativePlatform();
 
@@ -145,6 +148,29 @@ async function announceNewBookings(bookings: MobileBooking[]) {
     ]);
 }
 
+/** A clash shows once straight away when first spotted; reminders are scheduled. */
+async function announceClashes(bookings: MobileBooking[]) {
+  if (!getAlertSettings().clash) return;
+  const now = new Date();
+  const clashes = getCheckoutClashes(bookings, now);
+  const keys = clashes.map((c) => `${c.roomNo}:${c.staying.id}:${c.arriving.id}`);
+  const shown = new Set(readJson<string[]>(CLASH_KEY, []));
+  const fresh = clashes.filter((_, i) => !shown.has(keys[i]));
+  // Remember only current clashes, so a clash that comes back is shown again.
+  writeJson(CLASH_KEY, keys);
+  // Clear clash alerts still sitting in the panel once that guest is checked out.
+  if (native()) {
+    const stillIn = new Set(clashes.map((c) => c.staying.id));
+    const delivered = (await LocalNotifications.getDeliveredNotifications()).notifications.filter((n) => {
+      const x = n.extra as { kind?: string; bookingId?: string } | undefined;
+      return x?.kind === 'clash' && x.bookingId && !stillIn.has(x.bookingId);
+    });
+    if (delivered.length) await LocalNotifications.removeDeliveredNotifications({ notifications: delivered });
+  }
+  // A distinct id from the scheduled reminders, so a replan doesn't cancel it.
+  if (fresh.length) await showNow(fresh.map((c) => ({ ...clashAlert(c, now), id: clashAlert(c, now).id + 1 })));
+}
+
 /** A guest form that has been filled and not announced yet. */
 async function announceForm(row: cloud.GuestFormLike) {
   if (row.status !== 'submitted' || !getAlertSettings().guestForm) return;
@@ -178,6 +204,7 @@ export function startAlerts(openRoom: (roomNo: string) => void): () => void {
     timer = setTimeout(() => {
       void reschedule(s.bookings).catch((e) => console.warn('[alerts] schedule failed', e));
       void announceNewBookings(s.bookings).catch((e) => console.warn('[alerts] new bookings failed', e));
+      void announceClashes(s.bookings).catch((e) => console.warn('[alerts] clashes failed', e));
     }, 1500);
   };
   stops.push(useData.subscribe(run));
@@ -217,7 +244,7 @@ export function stopAlerts() {
 /** Signing out: drop scheduled alerts and what this phone remembers. */
 export async function clearAlerts() {
   stopAlerts();
-  [SEEN_KEY, FORMS_KEY, PLAN_KEY].forEach((k) => localStorage.removeItem(k));
+  [SEEN_KEY, FORMS_KEY, PLAN_KEY, CLASH_KEY].forEach((k) => localStorage.removeItem(k));
   if (!native()) return;
   const pending = await LocalNotifications.getPending();
   if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
