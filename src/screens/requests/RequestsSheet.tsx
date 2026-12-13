@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronRight, Clock, Hotel, Send, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Clock, Hotel, Send, Trash2, X } from 'lucide-react';
 import { Button, Empty, Notice, Row, Section, Sheet } from '@/components/ui';
 import { ChipSelect, NumberField, TextField } from '@/components/fields';
 import { DateTimeField } from '@/components/DateTimeField';
@@ -75,6 +75,8 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
   const requests = useData((s) => s.bookingRequests);
   const [live, setLive] = useState<Record<string, BookingRequestRow>>({});
   const [openId, setOpenId] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<Set<string>>(() => new Set());
+  const [delError, setDelError] = useState<string | null>(null);
 
   // Live changes (a guest submitting) show at once, ahead of the next sync.
   useEffect(() => {
@@ -91,9 +93,21 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
       const old = map.get(r.id);
       if (!old || r.updated_at >= old.updated_at) map.set(r.id, r);
     }
-    return [...map.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-  }, [requests, live]);
+    return [...map.values()].filter((r) => !removed.has(r.id)).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  }, [requests, live, removed]);
   const upsert = (row: BookingRequestRow) => setLive((m) => ({ ...m, [row.id]: row }));
+  // Cancelled, declined or expired requests can be deleted from the list.
+  const remove = async (r: BookingRequestRow) => {
+    if (!window.confirm(`Delete ${nameOf(r)}'s ${STATUS_TEXT[r.status].toLowerCase()} request from the list? This can't be undone.${r.booking_id ? ' The booking stays in History → Cancelled.' : ''}`)) return;
+    setDelError(null);
+    try {
+      await cloud.deleteBookingRequest(r);
+      setRemoved((s) => new Set(s).add(r.id));
+      setOpenId(null);
+    } catch (e) {
+      setDelError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const current = openId ? all.find((r) => r.id === openId) ?? null : null;
   const needs = all.filter((r) => r.status === 'submitted' || r.status === 'offered');
@@ -106,10 +120,11 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
           <button type="button" onClick={() => setOpenId(null)} className="flex items-center gap-1 text-sm font-semibold text-accent">
             <ArrowLeft size={16} aria-hidden /> All requests
           </button>
-          <RequestDetail key={current.id} req={current} onChange={upsert} />
+          <RequestDetail key={current.id} req={current} onChange={upsert} onDelete={() => void remove(current)} />
         </div>
       ) : (
         <div className="space-y-4">
+          {delError && <div className="text-sm text-destructive">{delError}</div>}
           {all.length === 0 && <Empty>No booking requests yet. Use + → Reserve booking to send a link.</Empty>}
           {needs.length > 0 && (
             <Section title="Needs you">
@@ -121,7 +136,7 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
           {others.length > 0 && (
             <Section title="Recent">
               {others.map((r) => (
-                <RequestRow key={r.id} r={r} onOpen={() => setOpenId(r.id)} />
+                <RequestRow key={r.id} r={r} onOpen={() => setOpenId(r.id)} onDelete={DELETABLE.has(r.status) ? () => void remove(r) : undefined} />
               ))}
             </Section>
           )}
@@ -131,7 +146,9 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
   );
 }
 
-function RequestRow({ r, onOpen }: { r: BookingRequestRow; onOpen: () => void }) {
+const DELETABLE = new Set<BookingRequestRow['status']>(['cancelled', 'declined', 'expired']);
+
+function RequestRow({ r, onOpen, onDelete }: { r: BookingRequestRow; onOpen: () => void; onDelete?: () => void }) {
   const checkIn = r.offer?.check_in || requestedCheckIn(r.data);
   const days = r.offer?.days || requestedNights(r.data);
   return (
@@ -150,12 +167,23 @@ function RequestRow({ r, onOpen }: { r: BookingRequestRow; onOpen: () => void })
         </span>
         <ChevronRight size={18} className="shrink-0 text-muted-foreground" aria-hidden />
       </button>
-      <CallButton mobile={mobileOf(r)} name={nameOf(r)} />
+      {onDelete ? (
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label={`Delete ${nameOf(r)}'s request`}
+          className="press-scale flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-destructive active:bg-destructive/10"
+        >
+          <Trash2 size={18} aria-hidden />
+        </button>
+      ) : (
+        <CallButton mobile={mobileOf(r)} name={nameOf(r)} />
+      )}
     </div>
   );
 }
 
-function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r: BookingRequestRow) => void }) {
+function RequestDetail({ req, onChange, onDelete }: { req: BookingRequestRow; onChange: (r: BookingRequestRow) => void; onDelete: () => void }) {
   const { rooms, bookings, roomStatus, invoiceSettings, bookingRateSnapshots } = useData();
   const hotel = invoiceSettings.hotel_name ?? '';
   const d = req.data;
@@ -443,6 +471,11 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
       {req.status === 'confirmed' && req.booking_id && bookings.some((x) => x.id === req.booking_id) && (
         <Button variant="outline" className="w-full text-destructive" disabled={busy} onClick={() => void cancelReq('cancelled')}>
           <X size={16} aria-hidden /> Delete booking
+        </Button>
+      )}
+      {DELETABLE.has(req.status) && (
+        <Button variant="outline" className="w-full text-destructive" disabled={busy} onClick={onDelete}>
+          <Trash2 size={16} aria-hidden /> Delete from list
         </Button>
       )}
       {req.status === 'pending' && (
