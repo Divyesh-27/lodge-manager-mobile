@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
@@ -9,26 +9,16 @@ import { MONTH_NAMES, weekdayShort } from '@/lib/format';
 import { useToday } from '@/lib/useToday';
 import { roomsHeldByOthers } from '@/sync/holds';
 import type { BookingPrefill } from '@/screens/booking/BookingForm';
-import { swipeDecision } from '@/screens/roomCards/rules';
 import { FreeRoomSheet, MonthPickerSheet, type FreeChoice } from '@/screens/roomCards/sheets';
 import type { Room } from '@/types';
 import { addDays, formatDayLabel, roomStatusForDay, type RoomDayStatus } from '@/utils/roomDayStatus';
-import { rangeLabel, rowSegments, SPANS, windowDays, type Span } from './calendar/timeline';
+import { rangeLabel, rowSegments, SPAN, windowDays } from './calendar/timeline';
 
 const ROOM_W = 52; // room-number column
-const WIDE_CELL = 48; // 30-day view: fixed columns, scrolls sideways
+const WIDE_CELL = 48; // fixed columns, scrolls sideways
 const ROW_H = 56;
-const SPAN_KEY = 'calendarSpan';
 
 const monthShort = (m: number) => MONTH_NAMES[m - 1].slice(0, 3);
-
-function savedSpan(): Span {
-  try {
-    return localStorage.getItem(SPAN_KEY) === '30' ? 30 : 7;
-  } catch {
-    return 7;
-  }
-}
 
 type SheetState =
   | { kind: 'free'; room: Room; status: RoomDayStatus; date: string; heldByOther: boolean }
@@ -37,8 +27,8 @@ type SheetState =
   | null;
 
 /**
- * Rooms down the side, days across. Opens on today. 7 days fit the screen
- * (swipe or the arrows move a week); 30 days scroll sideways. Tap a bar for
+ * Rooms down the side, 30 days across (the owner dropped the 7-day view, 14
+ * Dec 2026). Opens on today; scrolls sideways; the arrows move 30 days. Tap a bar for
  * the booking, tap a free day to start one (the Rooms tab's free-room sheet
  * and rules, so both screens book the same way).
  */
@@ -52,18 +42,9 @@ export function CalendarScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
   const holds = useData((s) => s.holds);
   const deviceId = useData((s) => s.deviceId);
 
-  const [span, setSpanState] = useState<Span>(savedSpan);
+  const span = SPAN;
   const [start, setStart] = useState(today);
   const [sheet, setSheet] = useState<SheetState>(null);
-
-  const setSpan = (s: Span) => {
-    setSpanState(s);
-    try {
-      localStorage.setItem(SPAN_KEY, String(s));
-    } catch {
-      /* private mode: the choice just isn't remembered */
-    }
-  };
 
   const days = useMemo(() => windowDays(start, span), [start, span]);
   const rows = useMemo(
@@ -77,27 +58,11 @@ export function CalendarScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
   const segments = useMemo(() => rows.map((r) => rowSegments(days, r.statuses)), [rows, days]);
   const held = useMemo(() => roomsHeldByOthers(holds, deviceId), [holds, deviceId]);
 
-  // 30-day view: back to the left edge whenever the window moves.
+  // Back to the left edge whenever the window moves.
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     scrollRef.current?.scrollTo({ left: 0 });
   }, [start, span]);
-
-  // 7-day view: swipe left/right moves a week (same rule as the Rooms tab).
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const onDown = (e: PointerEvent) => {
-    if (span !== 7) return;
-    const rect = scrollRef.current?.getBoundingClientRect();
-    if (rect) swipeStart.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  };
-  const onUp = (e: PointerEvent) => {
-    const rect = scrollRef.current?.getBoundingClientRect();
-    if (!rect || !swipeStart.current) return;
-    const dir = swipeDecision(swipeStart.current, { x: e.clientX - rect.left, y: e.clientY - rect.top }, rect.width);
-    swipeStart.current = null;
-    if (dir === 'next') setStart((d) => addDays(d, span));
-    if (dir === 'prev') setStart((d) => addDays(d, -span));
-  };
 
   const choose = (c: FreeChoice) => {
     const s = sheet;
@@ -107,9 +72,9 @@ export function CalendarScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
     else if (c === 'checkIn') onNewBooking({ roomNos: [s.room.roomNo], date: s.date, isReservation: false });
   };
 
-  const cols = span === 7 ? `repeat(7, minmax(0, 1fr))` : `repeat(${span}, ${WIDE_CELL}px)`;
+  const cols = `repeat(${span}, ${WIDE_CELL}px)`;
   const gridStyle: CSSProperties = { display: 'grid', gridTemplateColumns: `${ROOM_W}px ${cols}` };
-  const tableWidth = span === 7 ? '100%' : ROOM_W + span * WIDE_CELL;
+  const tableWidth = ROOM_W + span * WIDE_CELL;
 
   return (
     <div className="flex h-full flex-col">
@@ -121,22 +86,6 @@ export function CalendarScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
           </Button>
         }
       >
-        <div className="px-4 pb-1">
-          <div role="radiogroup" aria-label="Days shown" className="grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1">
-            {SPANS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                role="radio"
-                aria-checked={span === s}
-                onClick={() => setSpan(s)}
-                className={`min-h-touch rounded-md text-sm font-semibold ${span === s ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`}
-              >
-                {s} days
-              </button>
-            ))}
-          </div>
-        </div>
         <div className="flex items-center justify-between px-2 pb-2">
           <Button variant="ghost" aria-label={`Previous ${span} days`} onClick={() => setStart((d) => addDays(d, -span))} className="w-14">
             <ChevronLeft size={26} />
@@ -162,11 +111,7 @@ export function CalendarScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
       ) : (
         <div
           ref={scrollRef}
-          onPointerDown={onDown}
-          onPointerUp={onUp}
-          onPointerCancel={() => (swipeStart.current = null)}
           className="min-h-0 flex-1 overflow-auto"
-          style={{ touchAction: span === 7 ? 'pan-y' : 'auto' }}
         >
           <div style={{ width: tableWidth }}>
             {/* Day header */}
@@ -244,7 +189,10 @@ export function CalendarScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
                       aria-label={`${b.guestName || 'Guest'}, room ${room.roomNo}, ${checkedOut ? 'checked out' : st.state}, ${nights} night${nights === 1 ? '' : 's'} from ${formatDayLabel(b.checkIn.slice(0, 10))}`}
                       className={`group z-10 flex min-w-0 items-stretch py-1.5 text-left ${seg.continuesBefore ? '' : 'pl-0.5'} ${seg.continuesAfter ? '' : 'pr-0.5'}`}
                     >
-                      <span className={`flex min-w-0 flex-1 items-center gap-1 px-2 text-white group-active:opacity-80 ${bg} ${round} ${checkedOut ? 'opacity-55' : ''}`}>
+                      <span
+                        style={{ animation: `cal-bar-in .35s cubic-bezier(.2,.8,.2,1) ${Math.min(ri * 25, 300)}ms both`, transformOrigin: 'left' }}
+                        className={`flex min-w-0 flex-1 items-center gap-1 px-2 text-white shadow-sm group-active:opacity-80 ${bg} ${round} ${checkedOut ? 'opacity-55' : ''}`}
+                      >
                         {seg.continuesBefore && <ChevronLeft size={14} className="-ml-1 shrink-0" aria-hidden />}
                         <span className="min-w-0 flex-1 truncate text-sm font-semibold leading-tight">{b.guestName || 'Guest'}</span>
                         {seg.continuesAfter && <ChevronRight size={14} className="-mr-1 shrink-0" aria-hidden />}

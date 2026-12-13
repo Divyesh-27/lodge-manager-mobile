@@ -27,6 +27,8 @@ export interface NewBookingInput {
   mobile: string;
   address: string;
   persons: string;
+  adults?: number;
+  children?: number;
   otherPersons?: string;
   age?: string;
   occupation?: string;
@@ -115,6 +117,7 @@ export async function createBooking(input: NewBookingInput, now: Date = new Date
     mobile: input.mobile.trim(),
     address: input.address,
     persons: input.persons,
+    ...(input.adults != null ? { adults: input.adults, children: input.children ?? 0 } : {}),
     otherPersons: input.otherPersons,
     age: input.age ?? '',
     occupation: input.occupation,
@@ -318,6 +321,8 @@ export interface BookingEdit {
   mobile: string;
   address: string;
   persons: string;
+  adults?: number;
+  children?: number;
   otherPersons: string;
   age: string;
   occupation: string;
@@ -376,6 +381,7 @@ export async function updateBooking(id: string, edit: BookingEdit, now: Date = n
         mobile: edit.mobile.trim(),
         address: edit.address,
         persons: edit.persons,
+        ...(edit.adults != null ? { adults: edit.adults, children: edit.children ?? 0 } : {}),
         other_persons: edit.otherPersons,
         age: edit.age,
         occupation: edit.occupation,

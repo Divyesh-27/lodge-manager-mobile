@@ -75,6 +75,7 @@
   .hidden { display: none !important; }
   footer { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 30px; }
 
+  .policy.strong { font-weight: 800; font-size: 15.5px; text-align: center; line-height: 1.5; margin-top: 0; }
   .policy { background: #fff7e6; border: 1px solid #f5d08a; color: #7a4b00; border-radius: 12px; padding: 10px 12px; font-size: 13.5px; margin-top: 12px; }
   .sum { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 15px; }
   .sum span { color: var(--muted); } .sum b { text-align: right; }
@@ -101,10 +102,13 @@
     <p id="msgText"></p>
   </div>
 
-  <!-- Step 1: details and room requirements -->
+  <!-- Step 1: the guest's details and ID photos. The reception picks the dates and room. -->
   <form id="form" class="hidden" autocomplete="on" novalidate>
     <div class="card">
       <div class="timer" id="timer"><span>Time left</span><div class="bar"><i id="timerBar"></i></div><b id="timerText">15:00</b></div>
+    </div>
+    <div class="card">
+      <div class="policy strong">Booking will be confirmed after the advance payment only.<br />No refund on cancellation.</div>
     </div>
     <div class="card">
       <h2>Your details</h2>
@@ -114,44 +118,70 @@
       <input id="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" />
       <label for="address">City / address <em>*</em></label>
       <textarea id="address" autocomplete="street-address" maxlength="400"></textarea>
-      <label for="persons">Total persons <em>*</em></label>
-      <input id="persons" inputmode="numeric" maxlength="3" />
-    </div>
-    <div class="card">
-      <h2>Your stay</h2>
       <div class="row">
-        <div><label for="check_in_date">Check-in date <em>*</em></label><input id="check_in_date" type="date" /></div>
-        <div><label for="check_in_time">Arrival time</label><input id="check_in_time" type="time" value="12:00" /></div>
+        <div><label for="adults">Adults <em>*</em></label><input id="adults" inputmode="numeric" maxlength="3" value="1" /></div>
+        <div><label for="children">Children</label><input id="children" inputmode="numeric" maxlength="3" value="0" /></div>
       </div>
       <div class="row">
-        <div><label for="nights">Nights <em>*</em></label><input id="nights" inputmode="numeric" maxlength="2" value="1" /></div>
-        <div><label for="rooms_needed">Rooms needed</label><input id="rooms_needed" inputmode="numeric" maxlength="2" value="1" /></div>
+        <div><label for="age">Age</label><input id="age" inputmode="numeric" maxlength="3" /></div>
+        <div><label for="check_in_time">Arrival time</label><input id="check_in_time" maxlength="20" placeholder="e.g. 2 PM" /></div>
       </div>
-    </div>
-    <div class="card">
-      <h2>Room requirements</h2>
-      <label>Room type</label>
-      <div class="chips" data-field="room_type">
-        <button type="button" data-v="AC">AC</button><button type="button" data-v="Non-AC">Non-AC (air cooled)</button>
-        <button type="button" data-v="Hall">Hall</button><button type="button" data-v="Any" class="on">Any</button>
+      <label for="other_persons">Names of others staying</label>
+      <input id="other_persons" maxlength="120" />
+      <label>Occupation</label>
+      <div class="chips" id="occChips">
+        <button type="button" data-v="Business">Business</button><button type="button" data-v="Job">Job</button>
+        <button type="button" data-v="Service">Service</button><button type="button" data-v="Other">Other</button>
       </div>
-      <label>Beds per room</label>
-      <div class="chips" data-field="beds_per_room">
-        <button type="button" data-v="1">1</button><button type="button" data-v="2" class="on">2</button><button type="button" data-v="3">3</button>
-        <button type="button" data-v="4">4</button><button type="button" data-v="5">5+</button>
+      <input id="occupation" maxlength="120" class="hidden" placeholder="Your occupation" style="margin-top:8px" />
+      <div class="row">
+        <div><label for="coming_from">Coming from</label><input id="coming_from" maxlength="120" /></div>
+        <div><label for="going_to">Going to</label><input id="going_to" maxlength="120" /></div>
       </div>
-      <label>Floor preference</label>
-      <div class="chips" data-field="floor">
-        <button type="button" data-v="Ground">Ground</button><button type="button" data-v="1st">1st floor</button>
-        <button type="button" data-v="2nd">2nd floor</button><button type="button" data-v="Any" class="on">Any</button>
+      <label>Coming by your own vehicle?</label>
+      <div class="chips" id="carChips">
+        <button type="button" data-v="no" class="on">No</button><button type="button" data-v="yes">Yes</button>
+      </div>
+      <div class="row hidden" id="carRow">
+        <div><label for="car_no">Vehicle no.</label><input id="car_no" maxlength="20" autocapitalize="characters" /></div>
+        <div><label for="car_model">Vehicle model</label><input id="car_model" maxlength="60" /></div>
       </div>
       <label for="notes">Anything else?</label>
-      <textarea id="notes" maxlength="400" placeholder="e.g. extra bed, early check-in"></textarea>
-      <div class="policy">Your booking is confirmed only after the advance payment. <b>No refund on cancellation.</b></div>
+      <textarea id="notes" maxlength="400" placeholder="e.g. dates you want, AC room, extra bed"></textarea>
     </div>
-    <button class="go" id="submit" type="submit">Send request</button>
+    <div class="card">
+      <h2>ID proof</h2>
+      <label for="identity_proof_type">ID type</label>
+      <select id="identity_proof_type">
+        <option value="">Choose…</option>
+        <option>Aadhaar Card</option><option>Driving Licence</option><option>PAN Card</option>
+        <option>Election Card (Voter ID)</option><option>Passport</option>
+      </select>
+      <label>Photo of your ID</label>
+      <div class="photos">
+        <div class="slot" data-i="0">
+          <div class="shot" role="button" tabindex="0"><span>📷<br />Add front side</span><button type="button" class="x" aria-label="Remove">×</button></div>
+          <input type="file" accept="image/*" capture="environment" class="cam hidden" />
+          <input type="file" accept="image/*" class="gal hidden" />
+        </div>
+        <div class="slot" data-i="1">
+          <div class="shot" role="button" tabindex="0"><span>📷<br />Add back side</span><button type="button" class="x" aria-label="Remove">×</button></div>
+          <input type="file" accept="image/*" capture="environment" class="cam hidden" />
+          <input type="file" accept="image/*" class="gal hidden" />
+        </div>
+      </div>
+      <p class="note">Please don't type your Aadhaar number anywhere. The photo is kept on the hotel's own computer and removed from the internet after your stay.</p>
+    </div>
+    <button class="go" id="submit" type="submit">Send details</button>
     <p class="err" id="err" role="alert"></p>
   </form>
+  <div class="sheet-bg hidden" id="pickBg">
+    <div class="sheet" role="dialog" aria-label="Add ID photo">
+      <button type="button" id="pickCam">📷&nbsp; Open camera</button>
+      <button type="button" id="pickGal">🖼️&nbsp; Upload from gallery</button>
+      <button type="button" id="pickCancel" class="cancel">Cancel</button>
+    </div>
+  </div>
 
   <!-- Step 2: pay the advance -->
   <div id="pay" class="hidden">
@@ -169,8 +199,9 @@
       <p class="note" id="qrName" style="text-align:center"></p>
       <a class="pay" id="upiBtn" href="#">Pay with a UPI app (GPay, PhonePe, Paytm)</a>
       <p class="note" style="text-align:center">After paying, the reception confirms your booking on WhatsApp with your booking number.</p>
-      <div class="policy"><b>No refund on cancellation.</b></div>
     </div>
+    <div class="card"><div class="policy strong">Booking will be confirmed after the advance payment only.<br />No refund on cancellation.</div></div>
+    <div class="card hidden" id="payDesk"><p class="note" style="text-align:center;margin:0">Please pay the advance to the reception (call or WhatsApp them). They will confirm your booking on WhatsApp with your booking number.</p></div>
   </div>
 
   <footer>Your details go only to the hotel's reception.</footer>
@@ -185,8 +216,10 @@
 
   const $ = (id) => document.getElementById(id);
   const token = new URLSearchParams(location.hash.slice(1)).get('r') || '';
-  const TEXT = ['guest_name', 'mobile', 'address', 'persons', 'check_in_date', 'check_in_time', 'nights', 'rooms_needed', 'notes'];
-  const picks = { room_type: 'Any', beds_per_room: '2', floor: 'Any' };
+  const BUCKET = 'guest-id-photos';
+  const TEXT = ['guest_name', 'mobile', 'address', 'adults', 'children', 'age', 'check_in_time', 'other_persons', 'occupation',
+                'coming_from', 'going_to', 'car_no', 'car_model', 'notes', 'identity_proof_type'];
+  const photos = [null, null];
   let deadline = 0, total = 0, touched = false, timer = 0;
 
   const rupees = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -211,7 +244,7 @@
     expired: ['This link has expired', 'Please ask the reception to send a new link.', '⏳'],
     declined: ['Sorry, no rooms for these dates', 'The reception will contact you.', '🛏️'],
     cancelled: ['This request was cancelled', 'Please contact the reception.', '🔒'],
-    submitted: ['Request received', 'Thank you! The reception will check rooms and send you the price and payment details on WhatsApp.', 'ok'],
+    submitted: ['Details received', 'Thank you! The reception will check rooms and send you the price and payment details on WhatsApp.', 'ok'],
   };
   const showState = (s) => { const [t, x, i] = STATES[s] || STATES.invalid; show(t, x, i); };
 
@@ -244,8 +277,6 @@
     const pre = data.prefill || {};
     if (pre.guest_name) $('guest_name').value = pre.guest_name;
     if (pre.mobile) $('mobile').value = pre.mobile;
-    const t = new Date(); t.setDate(t.getDate() + 1);
-    $('check_in_date').value = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
     deadline = Date.parse(data.deadline) + (Date.now() - Date.parse(data.now));
     total = Math.max(1, deadline - Date.now());
     $('loading').classList.add('hidden'); $('form').classList.remove('hidden');
@@ -262,24 +293,92 @@
     }
   }
   $('form').addEventListener('input', touch, { passive: true });
-  document.querySelectorAll('.chips[data-field] button').forEach((b) => b.addEventListener('click', () => {
-    const box = b.parentElement;
-    box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-    picks[box.dataset.field] = b.dataset.v;
+
+  // Shrinks a phone photo to at most 1600 px on the long side, as JPEG.
+  async function compress(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  // Tapping a photo box offers: open the camera, or upload from the gallery.
+  let picking = null;
+  const closePick = () => { $('pickBg').classList.add('hidden'); };
+  $('pickBg').addEventListener('click', (e) => { if (e.target === $('pickBg')) closePick(); });
+  $('pickCancel').addEventListener('click', closePick);
+  $('pickCam').addEventListener('click', () => { closePick(); picking?.querySelector('.cam').click(); });
+  $('pickGal').addEventListener('click', () => { closePick(); picking?.querySelector('.gal').click(); });
+  document.querySelectorAll('.slot').forEach((slot) => {
+    const i = Number(slot.dataset.i);
+    const shot = slot.querySelector('.shot');
+    const openPick = () => { picking = slot; $('pickBg').classList.remove('hidden'); };
+    shot.addEventListener('click', openPick);
+    shot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPick(); } });
+    slot.querySelectorAll('input[type=file]').forEach((input) => {
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0]; if (!file) return;
+        touch();
+        try {
+          const blob = await compress(file);
+          photos[i] = blob;
+          shot.querySelector('img')?.remove();
+          const img = document.createElement('img'); img.alt = ''; img.src = URL.createObjectURL(blob);
+          shot.prepend(img); shot.classList.add('has');
+        } catch { $('err').textContent = 'That photo could not be read. Please try another.'; }
+        input.value = '';
+      });
+    });
+    shot.querySelector('.x').addEventListener('click', (e) => {
+      e.stopPropagation(); photos[i] = null; shot.querySelector('img')?.remove(); shot.classList.remove('has');
+    });
+  });
+
+  const occ = $('occupation');
+  document.querySelectorAll('#occChips button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#occChips button').forEach((x) => x.classList.toggle('on', x === b));
+    const other = b.dataset.v === 'Other';
+    occ.classList.toggle('hidden', !other);
+    occ.value = other ? '' : b.dataset.v;
+    if (other) occ.focus();
+    touch();
+  }));
+  document.querySelectorAll('#carChips button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#carChips button').forEach((x) => x.classList.toggle('on', x === b));
+    const yes = b.dataset.v === 'yes';
+    $('carRow').classList.toggle('hidden', !yes);
+    if (!yes) { $('car_no').value = ''; $('car_model').value = ''; }
     touch();
   }));
 
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('err').textContent = '';
-    const data = { ...picks };
+    const data = {};
     for (const k of TEXT) { const v = $(k).value.trim(); if (v) data[k] = v; }
-    const need = [['guest_name', 'your full name'], ['address', 'your city / address'], ['persons', 'the number of persons'], ['check_in_date', 'the check-in date'], ['nights', 'the number of nights']];
+    const need = [['guest_name', 'your full name'], ['address', 'your city / address'], ['adults', 'the number of adults']];
     for (const [k, label] of need) if (!data[k]) { $('err').textContent = `Please enter ${label}.`; return $(k).focus(); }
     if ((data.mobile || '').replace(/\D/g, '').length < 10) { $('err').textContent = 'Please enter a 10-digit mobile number.'; return $('mobile').focus(); }
+    const adults = parseInt(data.adults, 10), kids = parseInt(data.children || '0', 10);
+    if (!(adults >= 1)) { $('err').textContent = 'Please enter at least 1 adult.'; return $('adults').focus(); }
+    data.adults = String(adults); data.children = String(kids >= 0 ? kids : 0);
+    data.persons = String(adults + (kids >= 0 ? kids : 0));
+    if (data.car_no) data.car_no = data.car_no.toUpperCase();
     const btn = $('submit'); btn.disabled = true; btn.textContent = 'Sending…';
     try {
       await touch();
+      for (let i = 0; i < photos.length; i++) {
+        if (!photos[i]) continue;
+        const path = `${token}/${Date.now()}-${i === 0 ? 'front' : 'back'}.jpg`;
+        const { error: upErr } = await sb.storage.from(BUCKET).upload(path, photos[i], { contentType: 'image/jpeg', upsert: false });
+        if (upErr) throw new Error('The ID photo could not be sent. Please check your internet and try again.');
+        photos[i] = null;
+      }
       const { data: r, error } = await sb.rpc('booking_request_submit', { p_token: token, p_data: data });
       if (error) throw new Error('Could not send. Please check your internet and try again.');
       if (r.status === 'submitted') return showState('submitted');
@@ -287,7 +386,7 @@
       showState(r.status);
     } catch (err) {
       $('err').textContent = err.message || 'Something went wrong. Please try again.';
-      btn.disabled = false; btn.textContent = 'Send request';
+      btn.disabled = false; btn.textContent = 'Send details';
     }
   });
 
@@ -317,7 +416,7 @@
         $('upiBtn').href = `upi://pay?${params}`; $('upiBtn').classList.remove('hidden');
       } else $('upiBtn').classList.add('hidden');
     };
-    if (!qrs.length) $('qrCard').classList.add('hidden');
+    if (!qrs.length) { $('qrCard').classList.add('hidden'); $('payDesk').classList.remove('hidden'); }
     else {
       $('qrTabs').innerHTML = '';
       if (qrs.length > 1) qrs.forEach((q, i) => {

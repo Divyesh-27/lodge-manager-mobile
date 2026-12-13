@@ -1,3 +1,4 @@
+import { personsForBill } from '@/data/people';
 import { getBookingRoomTotal } from '@/utils/rateModeUtils';
 import type { AdvancePayment, BookingRateSnapshot, InvoiceSettings } from '@/types';
 import { formatDateTime } from '@/lib/datetime';
@@ -37,6 +38,8 @@ export interface ReceiptBooking {
   mobile: string;
   roomNos: string[];
   persons: string | number;
+  adults?: number;
+  children?: number;
   checkIn: string;
   days: number;
   advancePayments: AdvancePayment[];
@@ -95,7 +98,7 @@ export function buildAdvanceReceipt(
     guestName: booking.guestName,
     mobile: booking.mobile,
     roomNos: booking.roomNos.join(', '),
-    persons: String(booking.persons ?? ''),
+    persons: personsForBill(booking),
     date: formatDateTime(payment.date),
     checkIn: formatDateTime(booking.checkIn),
     payMode: payment.payMode,

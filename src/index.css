@@ -419,3 +419,20 @@ html[data-nav-dir='back']::view-transition-new(root) { animation-name: vt-in-lef
 @keyframes fab-fade { from { opacity: 0; } }
 @keyframes fab-pop { from { opacity: 0; transform: translateY(12px) scale(0.92); } }
 @media (prefers-reduced-motion: reduce) { .fab-scrim, .fab-item { animation: none; } }
+
+/* Calendar bars grow in from the left (14 Dec 2026). */
+@keyframes cal-bar-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*='cal-bar-in'] {
+    animation: none !important;
+  }
+}

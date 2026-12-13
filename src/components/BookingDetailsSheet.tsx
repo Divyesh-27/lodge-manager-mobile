@@ -1,3 +1,4 @@
+import { peopleLabel, peopleOf } from '@/data/people';
 import { useEditBooking } from '@/data/editBooking';
 import { confirmMissingDetails } from '@/screens/booking/validate';
 import { useState } from 'react';
@@ -211,7 +212,7 @@ export function BookingDetailsSheet({
                 </Row>
               )}
               <Row label="Persons">
-                {b.persons}
+                {b.adults != null ? peopleLabel(peopleOf(b)) : b.persons}
                 {b.otherPersons ? ` (${b.otherPersons})` : ''}
               </Row>
               <Row label="Mobile">

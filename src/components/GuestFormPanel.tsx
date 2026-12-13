@@ -154,7 +154,12 @@ export function GuestFormPanel({
     <div className="space-y-3 rounded-xl border bg-card p-4">
       <div className="flex items-center gap-2 text-sm font-semibold">
         <ClipboardList size={18} className="text-accent" aria-hidden /> Guest form
-        {(filled ?? form) && <span className="ml-auto text-xs font-normal text-muted-foreground">{formStatusText(live && form ? form : (filled ?? form)!)}</span>}
+        {(filled ?? form) && <span className="ml-auto text-xs font-normal text-muted-foreground">{(() => {
+              const shown = live && form ? form : (filled ?? form)!;
+              if (shown.source === 'desk') return 'ID photo taken at the desk';
+              if (shown.source === 'request') return 'From the reserve link';
+              return formStatusText(shown);
+            })()}</span>}
       </div>
 
       {filled && (submitted || showAnswers) && (

@@ -1,3 +1,4 @@
+import { personsForBill } from '@/data/people';
 import type { Booking, HistoryRecord } from '@/types';
 import type { BillOptions, BillTotals } from '@/billing/bill';
 import { formatDateTime } from '@/lib/datetime';
@@ -54,7 +55,7 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
   if (b.customerGstin && b.customerGstin.trim()) leftRows.push(['GSTIN:', b.customerGstin.trim().toUpperCase()]);
   leftRows.push(['Mobile:', b.mobile || '-'], ['Address:', b.address || '-']);
   if (b.occupation) leftRows.push(['Occupation:', b.occupation]);
-  leftRows.push(['No. of Persons:', String(b.persons ?? '')]);
+  leftRows.push(['No. of Persons:', personsForBill(b)]);
 
   let ly = y;
   for (const [label, value] of leftRows) {

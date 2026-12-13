@@ -14,6 +14,8 @@ export interface BookingFormValues {
   mobile: string;
   address: string;
   persons: string;
+  adults: number;
+  children: number;
   otherPersons: string;
   age: string;
   occupation: string;
@@ -51,7 +53,9 @@ export const emptyForm = (checkIn: string, isReservation: boolean): BookingFormV
   guestName: '',
   mobile: '',
   address: '',
-  persons: '',
+  persons: '1',
+  adults: 1,
+  children: 0,
   otherPersons: '',
   age: '',
   occupation: '',

@@ -49,6 +49,8 @@ export function bookingFromRow(row: BookingRow): MobileBooking {
     age: str(row.age),
     identityProofType: str(row.identity_proof_type),
     persons: str(row.persons, '1'),
+    ...(row.adults != null ? { adults: Number(row.adults) } : {}),
+    ...(row.children != null ? { children: Number(row.children) } : {}),
     otherPersons: str(row.other_persons),
     coming: str(row.coming_from),
     going: str(row.going_to),
@@ -222,6 +224,9 @@ export function bookingToRow(
     mobile: b.mobile ?? null,
     address: b.address ?? null,
     persons: b.persons ?? null,
+    // Sent only when set, like booking_no.
+    ...(b.adults != null ? { adults: b.adults } : {}),
+    ...(b.children != null ? { children: b.children } : {}),
     other_persons: b.otherPersons ?? null,
     age: b.age ?? null,
     occupation: b.occupation ?? null,

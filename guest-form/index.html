@@ -112,9 +112,10 @@
       <label for="address">Address</label>
       <textarea id="address" name="address" autocomplete="street-address" maxlength="400"></textarea>
       <div class="row">
-        <div><label for="age">Age</label><input id="age" name="age" inputmode="numeric" maxlength="3" /></div>
-        <div><label for="persons">Total persons</label><input id="persons" name="persons" inputmode="numeric" maxlength="3" /></div>
+        <div><label for="adults">Adults <em>*</em></label><input id="adults" name="adults" inputmode="numeric" maxlength="3" value="1" /></div>
+        <div><label for="children">Children</label><input id="children" name="children" inputmode="numeric" maxlength="3" value="0" /></div>
       </div>
+      <label for="age">Age</label><input id="age" name="age" inputmode="numeric" maxlength="3" />
       <label for="other_persons">Names of others staying</label>
       <input id="other_persons" name="other_persons" maxlength="120" />
       <label>Occupation</label>
@@ -188,7 +189,7 @@
   // Booking request links (#r=...) have their own page.
   if (new URLSearchParams(location.hash.slice(1)).get('r')) location.replace('request.html' + location.hash);
   const token = new URLSearchParams(location.hash.slice(1)).get('t') || '';
-  const FIELDS = ['guest_name','mobile','address','persons','other_persons','age','occupation','identity_proof_type',
+  const FIELDS = ['guest_name','mobile','address','adults','children','other_persons','age','occupation','identity_proof_type',
                   'coming_from','going_to','car_no','car_model','customer_gstin'];
   const photos = [null, null];
   let deadline = 0, total = 0, touched = false, done = false, timerId = 0;
@@ -244,6 +245,7 @@
     $('nights').textContent = data.days ?? '—';
     const pre = data.prefill || {};
     for (const k of FIELDS) if (pre[k] != null && $(k)) $(k).value = String(pre[k]);
+    if (pre.adults == null && pre.persons) $('adults').value = String(pre.persons);
     setDeadline(data);
     $('loading').classList.add('hidden'); $('form').classList.remove('hidden');
     tick(); timerId = setInterval(tick, 1000);
@@ -330,6 +332,9 @@
     for (const k of FIELDS) { const v = $(k).value.trim(); if (v) data[k] = v; }
     if (!data.guest_name) { $('err').textContent = 'Please enter your full name.'; return $('guest_name').focus(); }
     if ((data.mobile || '').replace(/\D/g, '').length < 10) { $('err').textContent = 'Please enter a 10-digit mobile number.'; return $('mobile').focus(); }
+    const adults = parseInt(data.adults, 10), kids = Math.max(0, parseInt(data.children || '0', 10) || 0);
+    if (!(adults >= 1)) { $('err').textContent = 'Please enter at least 1 adult.'; return $('adults').focus(); }
+    data.adults = String(adults); data.children = String(kids); data.persons = String(adults + kids);
     if (data.customer_gstin) data.customer_gstin = data.customer_gstin.toUpperCase();
     if (data.car_no) data.car_no = data.car_no.toUpperCase();
     const btn = $('submit'); btn.disabled = true; btn.textContent = 'Sending…';

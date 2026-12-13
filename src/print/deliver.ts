@@ -8,7 +8,6 @@ import { receiptFileName, type AdvanceReceipt } from './advanceReceipt';
 import { billFileName, renderBillPdf, type BillDoc } from './billPdf';
 import { arrayBufferToBase64, type PdfAssets } from './pdfKit';
 import { renderAdvanceReceiptPdf } from './receiptPdf';
-import { sharedPdfLink } from '@/sync/cloud';
 
 /**
  * Getting a receipt PDF off the phone:
@@ -135,24 +134,17 @@ export async function canWhatsApp(): Promise<boolean> {
 }
 
 /**
- * Sends a PDF to the guest's own WhatsApp chat; the desk taps Send.
- *
- * Attaching the file straight to a chat (ACTION_SEND + "jid") only works
- * reliably for saved contacts; for new numbers WhatsApp often just opens
- * itself (13 Dec 2026). So the PDF goes to a private cloud folder and the
- * message carries a 7-day link, sent through wa.me, which always opens the
- * right chat. Offline, or before the cloud folder exists, the file is
- * attached the old way. Without WhatsApp it falls back to the share sheet.
+ * Sends the PDF file itself to the guest's own WhatsApp chat; the desk taps
+ * Send. The owner wants the real PDF, not a link (14 Dec 2026), so the 13 Dec
+ * link version was taken out. WhatsApp opens the chat straight away when the
+ * number is saved or has chatted before (a reserve link counts); for a brand
+ * new number it may show its own chat list instead, and the desk picks the
+ * guest there. Without WhatsApp it falls back to the share sheet.
  * `phone` is from whatsAppNumber().
  */
 export async function sendPdfOnWhatsApp(job: PdfJob, phone: string, text: string): Promise<void> {
   if (!(await canWhatsApp())) return sharePdf(job);
   const { fileName, buf } = await makePdf(job);
-  const link = await sharedPdfLink(fileName, buf).catch((e) => {
-    console.warn('[whatsapp] link failed, attaching the file instead', e);
-    return null;
-  });
-  if (link) return PdfPrint.sendWhatsApp({ phone, text: `${text}\n\n${job.title}: ${link}` });
   const uri = await writeToCache(fileName, buf);
   await PdfPrint.sendWhatsApp({ phone, text, path: uri });
 }

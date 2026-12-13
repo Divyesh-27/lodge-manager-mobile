@@ -81,6 +81,9 @@ export interface Booking {
   mobile: string;
   address: string;
   persons: string;
+  /** Adults and children (14 Dec 2026). `persons` keeps the total for old bills. */
+  adults?: number;
+  children?: number;
   age: string;
   coming: string;
   going: string;
@@ -125,6 +128,12 @@ export interface Booking {
   updated_at?: string;
   version?: number;
   source?: 'desktop' | 'mobile' | string;
+  /** "HM-0042" once a requested booking's advance is received (13 Dec 2026). */
+  bookingNo?: string;
+  /** A requested booking holds its room until this time (ISO) unless the advance comes in. */
+  holdUntil?: string;
+  /** The booking request (link) this booking came from. */
+  requestId?: string;
 }
 
 export interface HistoryRecord extends Booking {
@@ -339,7 +348,7 @@ export interface RoomHold {
   status: 'active' | 'released' | 'converted';
 }
 
-export type SectionType = 'dashboard' | 'registration' | 'billing' | 'calendar' | 'room-cards' | 'history' | 'revenue' | 'admin' | 'staff';
+export type SectionType = 'dashboard' | 'registration' | 'billing' | 'calendar' | 'room-cards' | 'history' | 'revenue' | 'admin' | 'staff' | 'online';
 
 /**
  * Data handed to New Registration. Guest fields come from "New Booking (Same

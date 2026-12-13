@@ -18,6 +18,8 @@ export interface GuestFormData {
   mobile?: string;
   address?: string;
   persons?: string;
+  adults?: string;
+  children?: string;
   other_persons?: string;
   age?: string;
   occupation?: string;
@@ -108,7 +110,8 @@ export function formsForBooking(forms: GuestFormRow[], bookingId: string): { fil
   const mine = forms.filter((f) => f.booking_id === bookingId).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   return {
     filled: mine.find((f) => f.status === 'submitted' || f.status === 'applied') ?? null,
-    link: mine[0] ?? null,
+    // Desk / reserve-link photo rows are not links the guest can open.
+    link: mine.find((f) => f.source !== 'desk' && f.source !== 'request') ?? null,
   };
 }
 
@@ -116,6 +119,8 @@ const FIELD_MAP: [keyof GuestFormData, keyof BookingRow][] = [
   ['guest_name', 'guest_name'],
   ['mobile', 'mobile'],
   ['address', 'address'],
+  ['adults', 'persons'],
+  ['children', 'persons'],
   ['persons', 'persons'],
   ['other_persons', 'other_persons'],
   ['age', 'age'],
@@ -132,7 +137,9 @@ export const FIELD_LABELS: Record<keyof GuestFormData, string> = {
   guest_name: 'Name',
   mobile: 'Mobile',
   address: 'Address',
-  persons: 'Persons',
+  persons: 'Total persons',
+  adults: 'Adults',
+  children: 'Children',
   other_persons: 'Others staying',
   age: 'Age',
   occupation: 'Occupation',
@@ -159,8 +166,16 @@ export function applyFormToRow(row: BookingRow, data: GuestFormData, formId: str
   for (const [k, col] of FIELD_MAP) {
     let v = String(data[k] ?? '').trim();
     if (!v) continue;
+    if (k === 'adults' || k === 'children') continue; // set together below
     if (k === 'customer_gstin' || k === 'car_no') v = v.toUpperCase();
     (next as unknown as Record<string, unknown>)[col] = v;
+  }
+  const adults = parseInt(String(data.adults ?? ''), 10);
+  if (adults >= 1) {
+    const children = Math.max(0, parseInt(String(data.children ?? '0'), 10) || 0);
+    next.adults = adults;
+    next.children = children;
+    next.persons = String(adults + children);
   }
   return next;
 }

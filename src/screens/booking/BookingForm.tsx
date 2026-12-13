@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, History, X, Zap } from 'lucide-react';
 import { DateTimeField } from '@/components/DateTimeField';
+import { peopleOf, personsText } from '@/data/people';
+import { saveDeskIdPhotos } from '@/data/deskIdPhotos';
+import { IdPhotoPicker } from '@/components/IdPhotoPicker';
+const invoiceSettingsName = () => useData.getState().invoiceSettings.hotel_name ?? '';
 import { ChipSelect, NumberField, Stepper, Switch, TextField } from '@/components/fields';
 import { Button, Notice } from '@/components/ui';
 import { useData } from '@/data/store';
@@ -65,6 +69,7 @@ function valuesOf(b: MobileBooking | MobileHistoryRecord): BookingFormValues {
     mobile: b.mobile ?? '',
     address: b.address ?? '',
     persons: b.persons ?? '',
+    ...peopleOf(b),
     otherPersons: b.otherPersons ?? '',
     age: b.age ?? '',
     occupation: b.occupation ?? '',
@@ -132,6 +137,10 @@ export function BookingForm({
   useRoomHolds(roomNos, !completed);
 
   const set = <K extends keyof BookingFormValues>(key: K, v: BookingFormValues[K]) => setValues((p) => ({ ...p, [key]: v }));
+  const [idPhotos, setIdPhotos] = useState<(Blob | null)[]>([null, null]);
+  const keepIdPhotos = (b: { id: string; roomNos: string[]; checkIn: string; days: number; identityProofType?: string }) =>
+    saveDeskIdPhotos(idPhotos, b, invoiceSettingsName()).catch((e) => console.warn('[id-photo] not saved', e));
+  const setPeople = (adults: number, children: number) => setValues((p) => ({ ...p, adults, children, persons: personsText({ adults, children }) }));
   const perNight = roomNos.reduce((s, r) => s + rateOf(r), 0);
   // The prices the booking will lock in, weekend and rate-period nights included.
   const preview = useMemo(
@@ -221,6 +230,7 @@ export function BookingForm({
         extras,
         checkoutAt: completed ? checkoutAt : undefined,
       });
+      await keepIdPhotos({ id: editing.id, roomNos, checkIn: values.checkIn, days: values.days, identityProofType: values.identityProofType });
       onSaved(`Saved changes to ${values.guestName.trim()}'s booking.`, editing as MobileBooking);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
@@ -250,6 +260,7 @@ export function BookingForm({
       const overrides = Object.fromEntries(roomNos.filter((r) => r in rateOverrides).map((r) => [r, rateOverrides[r]]));
       const input: NewBookingInput = { ...values, roomNos, extras, rateModeId, rateOverrides: overrides };
       const saved = await createBooking(input);
+      await keepIdPhotos(saved);
       onSaved(
         `${saved.isReservation ? 'Reservation' : 'Check-in'} saved for ${saved.guestName}, room ${saved.roomNos.join(', ')}. Bill M-${saved.billNo}.`,
         saved,
@@ -391,13 +402,14 @@ export function BookingForm({
             <TextField label="Mobile" value={values.mobile} onChange={(v) => set('mobile', v)} type="tel" inputMode="tel" error={errorOf('mobile')} />
             <TextField label="Address" value={values.address} onChange={(v) => set('address', v)} multiline error={errorOf('address')} />
             <div className="grid grid-cols-2 gap-3">
-              <TextField label="Persons" value={values.persons} onChange={(v) => set('persons', v.replace(/\D/g, ''))} inputMode="numeric" error={errorOf('persons')} />
-              <TextField label="Age" hint="optional" value={values.age} onChange={(v) => set('age', v.replace(/\D/g, ''))} inputMode="numeric" />
+              <Stepper label="Adults" value={values.adults} min={1} onChange={(v) => setPeople(v, values.children)} />
+              <Stepper label="Children" value={values.children} min={0} onChange={(v) => setPeople(values.adults, v)} />
             </div>
+            <TextField label="Age" hint="optional" value={values.age} onChange={(v) => set('age', v.replace(/\D/g, ''))} inputMode="numeric" />
             <TextField label="Other persons" hint="optional" value={values.otherPersons} onChange={(v) => set('otherPersons', v)} />
             <ChipSelect label="Occupation" value={values.occupation} options={OCCUPATIONS} onChange={(v) => set('occupation', v)} allowEmpty />
             <ChipSelect label="ID proof type" value={values.identityProofType} options={ID_PROOF_TYPES} onChange={(v) => set('identityProofType', v)} allowEmpty />
-            <Notice>The ID photo is collected at the desk on the desktop. Phase 5 adds it to the phone.</Notice>
+            <IdPhotoPicker value={idPhotos} onChange={setIdPhotos} />
             <div className="grid grid-cols-2 gap-3">
               <TextField label="Coming from" hint="optional" value={values.coming} onChange={(v) => set('coming', v)} />
               <TextField label="Going to" hint="optional" value={values.going} onChange={(v) => set('going', v)} />

@@ -488,6 +488,73 @@ export function watchBookingRequests(onRow: (row: import('@/data/bookingRequest'
   return () => void sb.removeChannel(channel);
 }
 
+/**
+ * Links ID photos to a booking for the lodge PC to keep (14 Dec 2026): a
+ * guest_forms row marked 'applied' with source 'request' (photos the guest
+ * sent with a Reserve link) or 'desk' (photos taken at the desk). These rows
+ * are not guest links and don't count towards the monthly limit.
+ */
+export async function linkIdPhotos(input: {
+  token: string;
+  bookingId: string;
+  photoPaths: string[];
+  kind: 'request' | 'desk';
+  data?: GuestFormData;
+  hotelName: string;
+  roomNos: string[];
+  checkIn: string;
+  days: number;
+  device: string;
+}): Promise<void> {
+  if (input.photoPaths.length === 0) return;
+  const now = new Date().toISOString();
+  const { error } = await client()
+    .from('guest_forms')
+    .upsert(
+      {
+        token: input.token,
+        booking_id: input.bookingId,
+        hotel_name: input.hotelName,
+        room_nos: input.roomNos,
+        check_in: input.checkIn,
+        days: input.days,
+        prefill: {},
+        data: input.data ?? {},
+        status: 'applied',
+        submitted_at: now,
+        applied_at: now,
+        photo_paths: input.photoPaths,
+        device: input.device,
+        source: input.kind,
+        updated_at: now,
+      },
+      { onConflict: 'token' },
+    );
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. The ID photo will be linked when online.' : error.message);
+}
+
+/** Uploads one desk ID photo (JPEG) into the private folder; returns its path. */
+export async function uploadDeskIdPhoto(folder: string, name: string, jpeg: Blob): Promise<string> {
+  const path = `${folder}/${name}`;
+  const { error } = await client().storage.from(GUEST_ID_BUCKET).upload(path, jpeg, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet.' : error.message);
+  return path;
+}
+
+/** The staff's QR-on-guest-form switch (app_settings). On when not set. */
+export async function getShowQrOnGuestForm(): Promise<boolean> {
+  const { data, error } = await client().from('app_settings').select('show_qr_on_guest_form').eq('id', 'default').maybeSingle();
+  if (error || !data) return true;
+  return (data as { show_qr_on_guest_form: boolean }).show_qr_on_guest_form !== false;
+}
+
+export async function setShowQrOnGuestForm(on: boolean, device: string): Promise<void> {
+  const { error } = await client()
+    .from('app_settings')
+    .upsert({ id: 'default', show_qr_on_guest_form: on, updated_at: new Date().toISOString(), device, source: 'mobile' });
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Try again when online.' : error.message);
+}
+
 // ---------- payment QR images (public 'payment-qr' folder) ----------
 
 const PAYMENT_QR_BUCKET = 'payment-qr';

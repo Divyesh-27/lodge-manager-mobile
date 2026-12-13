@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getLocalDb } from '@/db';
 import { ImagePlus, Plus, Star, Trash2 } from 'lucide-react';
 import { Button, Notice, Section, Sheet } from '@/components/ui';
 import { Switch, TextField } from '@/components/fields';
 import { useData } from '@/data/store';
 import { deletePaymentQr, savePaymentQr } from '@/data/adminWrites';
 import type { PaymentQrRow } from '@/data/cloudRows';
-import { paymentQrUrl, removePaymentQrImage, uploadPaymentQr } from '@/sync/cloud';
+import { getShowQrOnGuestForm, paymentQrUrl, removePaymentQrImage, setShowQrOnGuestForm, uploadPaymentQr } from '@/sync/cloud';
 
 /** Keeps QR photos under the 2 MB cloud limit while staying sharp enough to scan. */
 async function shrinkIfLarge(file: File): Promise<Blob> {
@@ -30,12 +31,46 @@ async function shrinkIfLarge(file: File): Promise<Blob> {
 }
 
 /** Admin > Payment QR codes: shown on the advance and check-in forms and the guest's pay page. */
+/** One switch for the guest's pay page (Reserve booking link): show the QR codes or not. */
+function QrOnGuestFormSwitch() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void getShowQrOnGuestForm().then(setOn, () => setOn(true));
+  }, []);
+  const change = async (v: boolean) => {
+    const old = on;
+    setOn(v);
+    setError(null);
+    try {
+      await setShowQrOnGuestForm(v, (await getLocalDb()).deviceId);
+    } catch (e) {
+      setOn(old);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <Section title="Guest form">
+      <div className="p-3">
+        <Switch
+          label="Show QR on the guest's form"
+          checked={on ?? true}
+          onChange={(v) => void change(v)}
+          hint={on === false ? 'Off: the guest is asked to pay the advance to the reception.' : 'On: the guest sees the QR and a UPI pay button.'}
+        />
+        {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+      </div>
+    </Section>
+  );
+}
+
 export function PaymentQrs() {
   const qrs = useData((s) => s.paymentQrs);
   const [editing, setEditing] = useState<PaymentQrRow | 'new' | null>(null);
   return (
     <div className="space-y-4">
       <Notice>These QR codes show on the advance and check-in forms, and on the pay page guests get with a booking request. The starred one shows first.</Notice>
+      <QrOnGuestFormSwitch />
       <Section title="Payment QR codes">
         {qrs.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No QR codes yet.</p>}
         {qrs.map((q) => {

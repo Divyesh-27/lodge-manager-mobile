@@ -24,6 +24,8 @@ export interface BookingRow extends Bookkeeping {
   mobile: string | null;
   address: string | null;
   persons: string | null;
+  adults?: number | null;
+  children?: number | null;
   other_persons: string | null;
   age: string | null;
   occupation: string | null;

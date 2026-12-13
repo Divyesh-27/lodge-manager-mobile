@@ -243,6 +243,8 @@ async function doSend() {
 export async function syncNow(): Promise<void> {
   await pullAll();
   await sendNow();
+  // Desk ID photos taken offline go up with the sync (14 Dec 2026).
+  void import('@/data/deskIdPhotos').then((m) => m.flushDeskIdPhotos()).catch(() => undefined);
 }
 
 async function applyChange(c: cloud.Change) {

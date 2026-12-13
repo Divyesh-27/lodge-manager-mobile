@@ -6,8 +6,13 @@ import { DateTimeField } from '@/components/DateTimeField';
 import { CallButton } from '@/components/CallButton';
 import { PaymentQrPanel } from '@/components/PaymentQrPanel';
 import { useData } from '@/data/store';
+import { IdPhotos } from '@/components/IdPhotos';
+import { peopleLabel } from '@/data/people';
 import {
+  bookingFieldsFromRequest,
+  CONFIRM_RULE,
   confirmationMessage,
+  defaultRequestCheckIn,
   holdUntil,
   HOLD_HOURS,
   matchRooms,
@@ -37,7 +42,7 @@ import { PAY_MODES } from '@/screens/booking/validate';
 
 const STATUS_TEXT: Record<BookingRequestRow['status'], string> = {
   pending: 'Link sent, waiting for the guest',
-  submitted: 'Filled: pick a room',
+  submitted: 'Details in: set dates & room',
   offered: 'Awaiting advance',
   confirmed: 'Confirmed',
   expired: 'Expired',
@@ -138,7 +143,7 @@ function RequestRow({ r, onOpen }: { r: BookingRequestRow; onOpen: () => void })
             {r.booking_no ? ` · ${r.booking_no}` : ''}
           </span>
           <span className="block truncate text-sm text-muted-foreground">
-            {r.data ? stayText(checkIn, days) : `Sent ${formatDateTime(r.created_at)}`}
+            {r.data && checkIn ? stayText(checkIn, days) : r.data ? `Filled ${formatDateTime(r.submitted_at ?? r.updated_at)}` : `Sent ${formatDateTime(r.created_at)}`}
             {r.offer ? ` · Room ${r.offer.room_nos.join(', ')}` : ''}
           </span>
           <span className={`block text-sm ${STATUS_TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span>
@@ -154,7 +159,7 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
   const { rooms, bookings, roomStatus, invoiceSettings, bookingRateSnapshots } = useData();
   const hotel = invoiceSettings.hotel_name ?? '';
   const d = req.data;
-  const [checkIn, setCheckIn] = useState(req.offer?.check_in || requestedCheckIn(d));
+  const [checkIn, setCheckIn] = useState(req.offer?.check_in || requestedCheckIn(d) || defaultRequestCheckIn());
   const [days, setDays] = useState(req.offer?.days || requestedNights(d));
   const [picked, setPicked] = useState<string[]>(req.offer?.room_nos ?? []);
   const [total, setTotal] = useState(req.offer?.total ?? 0);
@@ -205,8 +210,7 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
       const booking = await createBooking({
         guestName: d?.guest_name || nameOf(req),
         mobile: mobileOf(req),
-        address: d?.address ?? '',
-        persons: d?.persons ?? '',
+        ...bookingFieldsFromRequest(d),
         checkIn,
         days,
         roomNos: picked,
@@ -227,6 +231,12 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
         await device(),
       );
       onChange(saved);
+      // The guest's ID photos go with the booking, so the lodge PC keeps them.
+      const photos = req.photo_paths ?? [];
+      if (photos.length)
+        await cloud
+          .linkIdPhotos({ token: req.token, bookingId: booking.id, photoPaths: photos, kind: 'request', data: d ?? {}, hotelName: hotel, roomNos: picked, checkIn, days, device: await device() })
+          .catch((e) => console.warn('[request] photo link failed', e));
       await sendTo(mobileOf(req), paymentRequestMessage(nameOf(req), hotel, offer, until, requestLink(req.token)));
     });
 
@@ -262,8 +272,15 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
 
   const cancelReq = (status: 'declined' | 'cancelled') =>
     run(async () => {
-      if (!window.confirm(status === 'declined' ? 'Decline this request?' : 'Cancel this request and free the held room?')) return;
-      if (req.booking_id && bookings.some((x) => x.id === req.booking_id)) await cancelBooking(req.booking_id, 'Booking request cancelled before the advance');
+      const ask =
+        status === 'declined'
+          ? 'Decline this request?'
+          : req.status === 'confirmed'
+            ? 'Delete this booking? It moves to History → Cancelled and the room is freed.'
+            : 'Delete this held booking? It moves to History → Cancelled and the room is freed.';
+      if (!window.confirm(ask)) return;
+      if (req.booking_id && bookings.some((x) => x.id === req.booking_id))
+        await cancelBooking(req.booking_id, req.status === 'confirmed' ? 'Reserved booking deleted' : 'Held booking deleted before the advance');
       onChange(await cloud.updateBookingRequest(req.id, { status }, await device()));
     });
 
@@ -281,12 +298,25 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
             </span>
           </Row>
           <Row label="Address">{d.address || '-'}</Row>
-          <Row label="Persons">{d.persons || '-'}</Row>
-          <Row label="Wants">{requirementsLine(d)}</Row>
-          <Row label="Stay">{requestedCheckIn(d) ? stayText(requestedCheckIn(d), requestedNights(d)) : '-'}</Row>
+          <Row label="Persons">{peopleLabel(bookingFieldsFromRequest(d))}</Row>
+          {d.other_persons && <Row label="Others">{d.other_persons}</Row>}
+          {d.age && <Row label="Age">{d.age}</Row>}
+          {d.occupation && <Row label="Occupation">{d.occupation}</Row>}
+          {(d.coming_from || d.going_to) && <Row label="From → to">{`${d.coming_from || '-'} → ${d.going_to || '-'}`}</Row>}
+          {(d.car_no || d.car_model) && <Row label="Vehicle">{[d.car_no, d.car_model].filter(Boolean).join(' · ')}</Row>}
+          {d.check_in_time && <Row label="Arrival">{d.check_in_time}</Row>}
+          {requirementsLine(d) && <Row label="Wants">{requirementsLine(d)}</Row>}
+          {requestedCheckIn(d) && <Row label="Asked for">{stayText(requestedCheckIn(d), requestedNights(d))}</Row>}
           {d.notes && <Row label="Notes">{d.notes}</Row>}
+          {d.identity_proof_type && <Row label="ID proof">{d.identity_proof_type}</Row>}
         </Section>
-      ) : (
+      ) : null}
+      {d && (
+        <Section title="ID photo">
+          <IdPhotos paths={req.photo_paths ?? []} />
+        </Section>
+      )}
+      {d ? null : (
         <Notice>The guest hasn't filled the form yet. Sent {formatDateTime(req.created_at)} to {req.mobile}.</Notice>
       )}
 
@@ -299,7 +329,7 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
             </div>
           </Section>
 
-          <Section title={`Free rooms · pick ${requestedRooms(d)}`}>
+          <Section title={d?.rooms_needed ? `Free rooms · pick ${requestedRooms(d)}` : 'Free rooms for these dates'}>
             {matches.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No room is free for the whole stay.</p>}
             <div className="grid grid-cols-3 gap-2 p-3">
               {matches.map((m) => {
@@ -349,7 +379,7 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
                 error={advance > total && total > 0 ? 'More than the total.' : undefined}
               />
               <p className="text-xs text-muted-foreground">
-                The room{picked.length === 1 ? ' is' : 's are'} held for {HOLD_HOURS} hours. The guest's message says: confirmed only after the advance. {NO_REFUND}
+                The room{picked.length === 1 ? ' is' : 's are'} held for {HOLD_HOURS} hours. The guest's message says, in bold: {CONFIRM_RULE} {NO_REFUND}
               </p>
             </div>
           </Section>
@@ -398,7 +428,7 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
               <Send size={16} aria-hidden /> Resend
             </Button>
             <Button variant="outline" disabled={busy} onClick={() => void cancelReq('cancelled')}>
-              <X size={16} aria-hidden /> Cancel
+              <X size={16} aria-hidden /> Delete
             </Button>
           </div>
         </>
@@ -409,6 +439,11 @@ function RequestDetail({ req, onChange }: { req: BookingRequestRow; onChange: (r
           <Hotel size={14} className="mr-1 inline" aria-hidden />
           Confirmed {req.confirmed_at ? formatDateTime(req.confirmed_at) : ''}. The booking is under Bookings → Future.
         </Notice>
+      )}
+      {req.status === 'confirmed' && req.booking_id && bookings.some((x) => x.id === req.booking_id) && (
+        <Button variant="outline" className="w-full text-destructive" disabled={busy} onClick={() => void cancelReq('cancelled')}>
+          <X size={16} aria-hidden /> Delete booking
+        </Button>
       )}
       {req.status === 'pending' && (
         <Button variant="outline" className="w-full" disabled={busy} onClick={() => void sendTo(mobileOf(req), `${requestLink(req.token)}`)}>

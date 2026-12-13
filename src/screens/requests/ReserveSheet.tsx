@@ -13,7 +13,7 @@ import { sendTextOnWhatsApp, shareText } from '@/print/deliver';
 /**
  * "+" > Reserve booking: the desk types the guest's mobile (and name if
  * known); the guest gets a WhatsApp link to fill their details and room
- * requirements. Needs the internet.
+ * ID photo. Needs the internet.
  */
 export function ReserveSheet({ open, onClose, onSent }: { open: boolean; onClose: () => void; onSent?: () => void }) {
   const hotelName = useData((s) => s.invoiceSettings.hotel_name ?? '');
@@ -55,7 +55,7 @@ export function ReserveSheet({ open, onClose, onSent }: { open: boolean; onClose
   return (
     <Sheet open={open} onClose={() => !busy && onClose()} title="Reserve booking">
       <div className="space-y-3">
-        <Notice>The guest gets a WhatsApp link to fill their details and what room they need. You then pick the room, set the price and send the payment request.</Notice>
+        <Notice>The guest gets a WhatsApp link to fill their details (adults, children, ID photo). You then set the dates, room, total and advance in Booking requests, and send the payment request.</Notice>
         <TextField label="Guest's mobile" inputMode="tel" value={mobile} onChange={setMobile} error={mobile && !valid ? 'Enter a 10-digit mobile number.' : undefined} />
         <TextField label="Name" hint="optional" value={name} onChange={setName} />
         {error && <div className="text-sm text-destructive">{error}</div>}
