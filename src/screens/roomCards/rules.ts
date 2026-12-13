@@ -27,6 +27,12 @@ const yes: ActionState = { enabled: true };
  */
 export function freeCardActions(dateStr: string, today: string, st: RoomDayStatus, heldByOther = false): FreeCardActions {
   if (dateStr < today) return { reserve: no('Past date'), checkIn: no('Past date') };
+  // Guest still in after their checkout day: reserve yes, check in no (14 Dec 2026).
+  if (st.dueOut) {
+    if (heldByOther) return { reserve: no('Another device is booking this room'), checkIn: no('Another device is booking this room') };
+    const who = st.booking?.guestName || 'The last guest';
+    return { reserve: yes, checkIn: no(`${who} hasn't checked out yet`) };
+  }
   if (st.state !== 'free') return { reserve: no('Room is not free'), checkIn: no('Room is not free') };
   // Another device has the booking form open on this room.
   if (heldByOther) {

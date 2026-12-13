@@ -51,7 +51,7 @@ export function RoomCard({
       disabled={disabled || (selecting && !selectable)}
       onClick={onTap}
       aria-pressed={selecting ? selected : undefined}
-      aria-label={`Room ${room.roomNo}, ${heldByOther ? 'booking in progress on another device' : STATE_LABEL[key]}${guest ? `, ${guest}` : ''}`}
+      aria-label={`Room ${room.roomNo}, ${heldByOther ? 'booking in progress on another device' : STATE_LABEL[key]}${guest ? `, ${guest}` : ''}${status.dueOut ? ', to be checked out' : ''}`}
       className={`press-scale relative flex min-h-[104px] flex-col justify-between rounded-xl border p-3 text-left transition-all duration-200 disabled:active:shadow-none ${CARD_TINT[key]} ${
         dim ? 'opacity-45' : ''
       } ${selected ? 'ring-2 ring-accent shadow-lg shadow-accent/20' : ''}`}
@@ -79,7 +79,9 @@ export function RoomCard({
           {room.category} · {room.bedType}
         </div>
         <div className="truncate text-sm font-semibold">{guest ?? STATE_LABEL[key]}</div>
-        {heldByOther && !guest ? (
+        {status.dueOut ? (
+          <div className="truncate text-[11px] font-bold text-amber-500">{status.arriving ? `Check out · next ${status.arriving.guestName}` : 'To be checked out'}</div>
+        ) : heldByOther && !guest ? (
           <div className="flex items-center gap-1 text-[11px] font-medium text-status-cleaning">
             <Hourglass size={11} aria-hidden /> Booking in progress
           </div>

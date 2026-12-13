@@ -98,9 +98,16 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
   const upsert = (row: BookingRequestRow) => setLive((m) => ({ ...m, [row.id]: row }));
   // Cancelled, declined or expired requests can be deleted from the list.
   const remove = async (r: BookingRequestRow) => {
-    if (!window.confirm(`Delete ${nameOf(r)}'s ${STATUS_TEXT[r.status].toLowerCase()} request from the list? This can't be undone.${r.booking_id ? ' The booking stays in History → Cancelled.' : ''}`)) return;
+    const active = r.booking_id ? useData.getState().bookings.find((b) => b.id === r.booking_id) : undefined;
+    const ask = active
+      ? `Delete ${nameOf(r)}'s request and cancel the booking for room ${active.roomNos.join(', ')}? The booking moves to History → Cancelled and the room is freed.`
+      : r.status === 'pending'
+        ? `Delete the link sent to ${nameOf(r)}? It stops working for the guest. This can't be undone.`
+        : `Delete ${nameOf(r)}'s request? This can't be undone.`;
+    if (!window.confirm(ask)) return;
     setDelError(null);
     try {
+      if (active) await cancelBooking(active.id, 'Booking request deleted');
       await cloud.deleteBookingRequest(r);
       setRemoved((s) => new Set(s).add(r.id));
       setOpenId(null);
@@ -129,14 +136,14 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
           {needs.length > 0 && (
             <Section title="Needs you">
               {needs.map((r) => (
-                <RequestRow key={r.id} r={r} onOpen={() => setOpenId(r.id)} />
+                <RequestRow key={r.id} r={r} onOpen={() => setOpenId(r.id)} onDelete={() => void remove(r)} />
               ))}
             </Section>
           )}
           {others.length > 0 && (
             <Section title="Recent">
               {others.map((r) => (
-                <RequestRow key={r.id} r={r} onOpen={() => setOpenId(r.id)} onDelete={DELETABLE.has(r.status) ? () => void remove(r) : undefined} />
+                <RequestRow key={r.id} r={r} onOpen={() => setOpenId(r.id)} onDelete={() => void remove(r)} />
               ))}
             </Section>
           )}
@@ -145,8 +152,6 @@ export function RequestsSheet({ open, onClose, startId }: { open: boolean; onClo
     </Sheet>
   );
 }
-
-const DELETABLE = new Set<BookingRequestRow['status']>(['cancelled', 'declined', 'expired']);
 
 function RequestRow({ r, onOpen, onDelete }: { r: BookingRequestRow; onOpen: () => void; onDelete?: () => void }) {
   const checkIn = r.offer?.check_in || requestedCheckIn(r.data);
@@ -167,7 +172,8 @@ function RequestRow({ r, onOpen, onDelete }: { r: BookingRequestRow; onOpen: () 
         </span>
         <ChevronRight size={18} className="shrink-0 text-muted-foreground" aria-hidden />
       </button>
-      {onDelete ? (
+      <CallButton mobile={mobileOf(r)} name={nameOf(r)} />
+      {onDelete && (
         <button
           type="button"
           onClick={onDelete}
@@ -176,8 +182,6 @@ function RequestRow({ r, onOpen, onDelete }: { r: BookingRequestRow; onOpen: () 
         >
           <Trash2 size={18} aria-hidden />
         </button>
-      ) : (
-        <CallButton mobile={mobileOf(r)} name={nameOf(r)} />
       )}
     </div>
   );
@@ -455,8 +459,8 @@ function RequestDetail({ req, onChange, onDelete }: { req: BookingRequestRow; on
             <Button variant="outline" disabled={busy} onClick={() => void resend()}>
               <Send size={16} aria-hidden /> Resend
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void cancelReq('cancelled')}>
-              <X size={16} aria-hidden /> Delete
+            <Button variant="outline" className="text-destructive" disabled={busy} onClick={onDelete}>
+              <Trash2 size={16} aria-hidden /> Delete
             </Button>
           </div>
         </>
@@ -468,16 +472,9 @@ function RequestDetail({ req, onChange, onDelete }: { req: BookingRequestRow; on
           Confirmed {req.confirmed_at ? formatDateTime(req.confirmed_at) : ''}. The booking is under Bookings → Future.
         </Notice>
       )}
-      {req.status === 'confirmed' && req.booking_id && bookings.some((x) => x.id === req.booking_id) && (
-        <Button variant="outline" className="w-full text-destructive" disabled={busy} onClick={() => void cancelReq('cancelled')}>
-          <X size={16} aria-hidden /> Delete booking
-        </Button>
-      )}
-      {DELETABLE.has(req.status) && (
-        <Button variant="outline" className="w-full text-destructive" disabled={busy} onClick={onDelete}>
-          <Trash2 size={16} aria-hidden /> Delete from list
-        </Button>
-      )}
+      {req.status !== 'offered' && <Button variant="outline" className="w-full text-destructive" disabled={busy} onClick={onDelete}>
+        <Trash2 size={16} aria-hidden /> {req.status === 'pending' ? 'Delete this link' : req.status === 'confirmed' ? 'Delete request & booking' : 'Delete from list'}
+      </Button>}
       {req.status === 'pending' && (
         <Button variant="outline" className="w-full" disabled={busy} onClick={() => void sendTo(mobileOf(req), `${requestLink(req.token)}`)}>
           <Send size={16} aria-hidden /> Send the link again

@@ -6,8 +6,8 @@ import { addDays, type RoomDayStatus } from '@/utils/roomDayStatus';
  * days of one stay into a single bar so the guest's name has room to show.
  */
 
-/** Days shown: 30 only (the 7-day view was dropped, 14 Dec 2026). */
-export const SPAN = 30;
+export type Span = 7 | 30;
+export const SPANS: readonly Span[] = [7, 30];
 
 /** `span` consecutive local days starting at `start` (YYYY-MM-DD). */
 export function windowDays(start: string, span: number): string[] {

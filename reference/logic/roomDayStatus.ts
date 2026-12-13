@@ -8,7 +8,7 @@
  * on D+N. Reservations block their whole stay and are never auto-released.
  */
 import { Booking, HistoryRecord, Room } from '@/types';
-import { getRoomStatusOnDate, normalizeToDayStr } from '@/utils/availabilityUtils';
+import { getRoomStatusOnDate, isStayDueOut, normalizeToDayStr } from '@/utils/availabilityUtils';
 import { toLocalDateString } from '@/utils/dateUtils';
 
 export type RoomDayState = 'free' | 'reserved' | 'occupied' | 'maintenance';
@@ -25,6 +25,14 @@ export interface RoomDayStatus {
   nights?: number;
   /** Room is flagged for cleaning (shown as free; not bookable for a same-day check-in). */
   cleaning?: boolean;
+  /**
+   * Today only: the guest's checkout day has come (or passed) but they have
+   * not been checked out. The room shows as occupied; it can be reserved but
+   * not checked into until they leave (14 Dec 2026).
+   */
+  dueOut?: boolean;
+  /** With dueOut: a reservation for this room that starts today, if any. */
+  arriving?: Booking;
 }
 
 type RoomStatusMap = Record<string, string | undefined>;
@@ -102,6 +110,18 @@ export function roomStatusForDay(
   roomStatus: RoomStatusMap
 ): RoomDayStatus {
   const status = getRoomStatusOnDate(room.roomNo, dateStr, bookings, roomStatus);
+
+  // Today: a guest past their checkout day who is still in keeps the room.
+  if (dateStr === todayStr()) {
+    const staying = bookings.find(b => b.roomNos.includes(room.roomNo) && isStayDueOut(b, dateStr));
+    if (staying) {
+      const nights = Math.max(1, Number(staying.days) || 1);
+      const arriving = status === 'reserved'
+        ? bookings.find(b => b.isReservation && b.roomNos.includes(room.roomNo) && coversDay(room.roomNo, dateStr, b))
+        : undefined;
+      return { state: 'occupied', booking: staying, dueOut: true, arriving, ...stayInfo(staying.checkIn, dateStr, nights) };
+    }
+  }
 
   if (status === 'reserved' || status === 'occupied') {
     const booking = bookings.find(b => b.roomNos.includes(room.roomNo) && coversDay(room.roomNo, dateStr, b));

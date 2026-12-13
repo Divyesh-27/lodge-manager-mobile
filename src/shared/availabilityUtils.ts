@@ -154,6 +154,32 @@ export function getRoomStatusNow(
   return getRoomStatusOnDate(roomNo, todayStr, bookings, roomStatus);
 }
 
+/**
+ * The guest still in one of these rooms (checked in, not yet checked out),
+ * or null. A new check-in can't go into the room until they leave; a
+ * reservation can (14 Dec 2026). `excludeId` is the booking being checked in.
+ */
+export function guestStillIn(
+  roomNos: string[],
+  bookings: Booking[],
+  excludeId?: string,
+  now: Date = new Date()
+): { booking: Booking; roomNo: string } | null {
+  const todayStr = normalizeToDayStr(now);
+  for (const b of bookings) {
+    if (b.id === excludeId || b.isReservation) continue;
+    if (normalizeToDayStr(b.checkIn) > todayStr) continue;
+    const roomNo = b.roomNos.find((r) => roomNos.includes(r));
+    if (roomNo) return { booking: b, roomNo };
+  }
+  return null;
+}
+
+/** "Room 201: Shobha hasn't checked out yet. Check them out first." */
+export function stillInMessage(hit: { booking: Booking; roomNo: string }): string {
+  return `Room ${hit.roomNo}: ${hit.booking.guestName || 'the last guest'} hasn't checked out yet. Check them out first; until then the room can only be reserved.`;
+}
+
 export interface CheckoutClash {
   roomNo: string;
   /** The guest still in the room, due out today or earlier. */

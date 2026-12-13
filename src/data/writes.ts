@@ -3,6 +3,7 @@ import { checkoutColumns, computeBill, defaultBillOptions } from '@/billing/bill
 import { buildNightRates, buildRateSnapshot, getActiveRateMode, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { snapshotWithOverrides } from '@/screens/booking/rates';
 import { findFirstConflictDate } from '@/utils/roomDayStatus';
+import { guestStillIn, stillInMessage } from '@/utils/availabilityUtils';
 import { advanceReceiptId, nextBillNumber } from './billNumber';
 import type { BookingRow } from './cloudRows';
 import { bookingToRow, historyFromRow, type MobileBooking } from './mappers';
@@ -94,6 +95,11 @@ const commit = (c: WriteContext, row: BookingRow, op: 'insert' | 'update' | 'del
 
 /** New reservation or check-in. Returns the saved booking. */
 export async function createBooking(input: NewBookingInput, now: Date = new Date()): Promise<MobileBooking> {
+  // No check-in into a room whose last guest is still in (14 Dec 2026). A reservation is fine.
+  if (!input.isReservation) {
+    const hit = guestStillIn(input.roomNos, useData.getState().bookings, undefined, now);
+    if (hit) throw new Error(stillInMessage(hit));
+  }
   const c = await ctx();
   const id = crypto.randomUUID();
   const bill = await nextBillNumber(c.db);
@@ -215,6 +221,11 @@ export async function checkoutBooking(
 
 /** Reservation -> check-in, as the desktop's convertReservationToCheckIn does. */
 export async function convertToCheckIn(id: string, now: Date = new Date()): Promise<void> {
+  const b = useData.getState().bookings.find((x) => x.id === id);
+  if (b) {
+    const hit = guestStillIn(b.roomNos, useData.getState().bookings, id, now);
+    if (hit) throw new Error(stillInMessage(hit));
+  }
   await patch(id, (row) => ({ ...row, status: 'CHECKED_IN', check_in: toLocalInput(now) }), now);
 }
 
@@ -277,6 +288,11 @@ export async function applyGuestForm(
   checkIn: boolean,
   now: Date = new Date(),
 ): Promise<void> {
+  if (checkIn) {
+    const b = useData.getState().bookings.find((x) => x.id === id);
+    const hit = b ? guestStillIn(b.roomNos, useData.getState().bookings, id, now) : null;
+    if (hit) throw new Error(stillInMessage(hit));
+  }
   await patch(
     id,
     (row) => {

@@ -470,20 +470,20 @@ export async function updateBookingRequest(
 }
 
 /**
- * Deletes a finished request (cancelled, declined or expired) from the list
- * (14 Dec 2026). Its booking, if any, stays in History → Cancelled. ID photos
+ * Deletes a request at any stage (14 Dec 2026); an unfilled link stops
+ * working. The caller cancels a held or confirmed booking first, so it stays
+ * in History → Cancelled. ID photos
  * of a request that never got a booking are deleted with it; a booking's
  * photos are looked after by the lodge PC.
  */
 export async function deleteBookingRequest(req: { id: string; token: string; booking_id: string | null; status: string }): Promise<void> {
-  if (!['cancelled', 'declined', 'expired'].includes(req.status)) throw new Error('Only cancelled, declined or expired requests can be deleted.');
   const sb = client();
   if (!req.booking_id) {
     const ls = await sb.storage.from(GUEST_ID_BUCKET).list(req.token);
     const paths = (ls.data ?? []).map((o) => `${req.token}/${o.name}`);
     if (paths.length) await sb.storage.from(GUEST_ID_BUCKET).remove(paths);
   }
-  const { error } = await sb.from('booking_requests').delete().eq('id', req.id).in('status', ['cancelled', 'declined', 'expired']);
+  const { error } = await sb.from('booking_requests').delete().eq('id', req.id);
   if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Try again when online.' : error.message);
 }
 

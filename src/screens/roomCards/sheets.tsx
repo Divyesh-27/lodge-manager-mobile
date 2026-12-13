@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, CalendarCheck, ChevronLeft, ChevronRight, Eye, ListChecks, LogIn, Sparkles } from 'lucide-react';
+import { Ban, CalendarCheck, ChevronLeft, ChevronRight, Eye, ListChecks, LogIn, LogOut, Sparkles } from 'lucide-react';
 import { Button, Notice, Sheet, SheetOption } from '@/components/ui';
 import { MONTH_NAMES } from '@/lib/format';
 import type { Room } from '@/types';
@@ -19,6 +19,7 @@ export function FreeRoomSheet({
   allowMultiple = true,
   onChoose,
   onClose,
+  onViewBooking,
 }: {
   room: Room | null;
   status: RoomDayStatus | null;
@@ -29,12 +30,29 @@ export function FreeRoomSheet({
   allowMultiple?: boolean;
   onChoose: (c: FreeChoice) => void;
   onClose: () => void;
+  /** Due-out room: open the staying guest's booking (to check them out). */
+  onViewBooking?: () => void;
 }) {
   const a = room && status ? freeCardActions(dateStr, today, status, heldByOther) : null;
   return (
     <Sheet open={!!room} onClose={onClose} title={room ? `Room ${room.roomNo} · ${formatDayLabel(dateStr)}` : ''}>
       {a && (
         <>
+          {status?.dueOut && (
+            <>
+              <Notice tone="warn">
+                {status.booking?.guestName || 'The last guest'} is still in this room (checkout due). You can reserve it for the next guest; check-in opens after they check out.
+              </Notice>
+              {onViewBooking && (
+                <SheetOption
+                  icon={<LogOut size={26} />}
+                  title={`Check out ${status.booking?.guestName || 'guest'}`}
+                  description="Open their booking to bill and check out"
+                  onClick={onViewBooking}
+                />
+              )}
+            </>
+          )}
           {heldByOther && <Notice tone="warn">Another device has the booking form open on this room. It frees up within five minutes.</Notice>}
           <SheetOption
             icon={<CalendarCheck size={26} />}

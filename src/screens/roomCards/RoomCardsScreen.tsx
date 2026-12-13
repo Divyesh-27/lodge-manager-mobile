@@ -125,7 +125,9 @@ export function RoomCardsScreen({
       setSheet({ kind: 'cleaning', room, booking: st.booking && !st.fromHistory ? (st.booking as MobileBooking) : null });
       return;
     }
-    if (st.booking) setSheet({ kind: 'details', booking: st.booking as MobileBooking, fromHistory: !!st.fromHistory });
+    // Due out but still in: reserve for the next guest, or check them out.
+    if (st.dueOut && date === today) setSheet({ kind: 'free', room, status: st, heldByOther });
+    else if (st.booking) setSheet({ kind: 'details', booking: st.booking as MobileBooking, fromHistory: !!st.fromHistory });
     else if (st.state === 'free') setSheet({ kind: 'free', room, status: st, heldByOther });
     // maintenance: nothing to do on the phone in Phase 2
   };
@@ -317,6 +319,12 @@ export function RoomCardsScreen({
         today={today}
         onChoose={choose}
         onClose={() => setSheet(null)}
+        allowMultiple={!(sheet?.kind === 'free' && sheet.status.dueOut)}
+        onViewBooking={
+          sheet?.kind === 'free' && sheet.status.dueOut && sheet.status.booking
+            ? () => setSheet({ kind: 'details', booking: sheet.status.booking as MobileBooking, fromHistory: false })
+            : undefined
+        }
       />
       <CleaningRoomSheet
         room={sheet?.kind === 'cleaning' ? sheet.room : null}
