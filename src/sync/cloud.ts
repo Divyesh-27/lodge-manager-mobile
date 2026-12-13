@@ -389,3 +389,123 @@ export function watchGuestForms(onRow: (row: GuestFormRow) => void): () => void 
     .subscribe();
   return () => void sb.removeChannel(channel);
 }
+
+// ---------- bills and receipts sent as links (13 Dec 2026) ----------
+
+const SHARED_DOCS_BUCKET = 'shared-docs';
+export const SHARED_DOC_DAYS = 7;
+
+/**
+ * Uploads a PDF to the private 'shared-docs' folder and returns a link that
+ * works for 7 days. Throws when offline or when the folder is not set up.
+ */
+export async function sharedPdfLink(fileName: string, pdf: ArrayBuffer): Promise<string> {
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const path = `${month}/${crypto.randomUUID()}/${fileName.replace(/[^\w.-]+/g, '_')}`;
+  const bucket = client().storage.from(SHARED_DOCS_BUCKET);
+  const up = await bucket.upload(path, new Blob([pdf], { type: 'application/pdf' }), { contentType: 'application/pdf', upsert: false });
+  if (up.error) throw new Error(up.error.message);
+  const signed = await bucket.createSignedUrl(path, SHARED_DOC_DAYS * 86_400, { download: fileName });
+  if (signed.error || !signed.data?.signedUrl) throw new Error(signed.error?.message ?? 'No link');
+  return signed.data.signedUrl;
+}
+
+/** Deletes shared PDFs older than their 7-day link (run now and then). */
+export async function purgeOldSharedDocs(now: Date = new Date()): Promise<number> {
+  const bucket = client().storage.from(SHARED_DOCS_BUCKET);
+  const cutoff = now.getTime() - (SHARED_DOC_DAYS + 1) * 86_400_000;
+  let removed = 0;
+  const months = await bucket.list('', { limit: 100 });
+  if (months.error) return 0;
+  for (const m of months.data ?? []) {
+    const folders = await bucket.list(m.name, { limit: 1000 });
+    for (const f of folders.data ?? []) {
+      const files = await bucket.list(`${m.name}/${f.name}`, { limit: 10 });
+      const old = (files.data ?? []).filter((x) => x.created_at && Date.parse(x.created_at) < cutoff).map((x) => `${m.name}/${f.name}/${x.name}`);
+      if (old.length && !(await bucket.remove(old)).error) removed += old.length;
+    }
+  }
+  return removed;
+}
+
+// ---------- booking requests (Reserve booking links, 13 Dec 2026) ----------
+
+export async function createBookingRequest(input: {
+  token: string;
+  mobile: string;
+  hotel_name: string;
+  prefill: { guest_name?: string; mobile?: string };
+  device: string;
+}): Promise<import('@/data/bookingRequest').BookingRequestRow> {
+  const { data, error } = await client()
+    .from('booking_requests')
+    .insert({ ...input, source: 'mobile' })
+    .select('*')
+    .single();
+  if (error) {
+    if (/guest_form_limit_reached/.test(error.message)) {
+      const u = await guestFormUsage().catch(() => null);
+      throw new Error(`This month's links are used up${u ? ` (${u.used} of ${u.limit})` : ''}. They open again on the 1st, or ask for the bigger plan.`);
+    }
+    throw new Error(/fetch|network/i.test(error.message) ? 'No internet. The request link needs the internet.' : error.message);
+  }
+  return data as import('@/data/bookingRequest').BookingRequestRow;
+}
+
+/** Changes a request (offer, confirmation, decline) and returns the saved row. */
+export async function updateBookingRequest(
+  id: string,
+  patch: Record<string, unknown>,
+  device: string,
+): Promise<import('@/data/bookingRequest').BookingRequestRow> {
+  const { data, error } = await client()
+    .from('booking_requests')
+    .update({ ...patch, device, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Try again when online.' : error.message);
+  return data as import('@/data/bookingRequest').BookingRequestRow;
+}
+
+/** "HM-0042": the next booking number, one series for every device. */
+export async function nextBookingNo(): Promise<string> {
+  const { data, error } = await client().rpc('next_booking_no');
+  if (error || typeof data !== 'string') throw new Error(error?.message ?? 'Could not get a booking number.');
+  return data;
+}
+
+export function watchBookingRequests(onRow: (row: import('@/data/bookingRequest').BookingRequestRow) => void): () => void {
+  if (!supabase) return () => undefined;
+  const sb = supabase;
+  const channel = sb
+    .channel(`booking-requests-${Math.random().toString(36).slice(2, 8)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_requests' }, (payload) => {
+      if (payload.eventType !== 'DELETE') onRow(payload.new as import('@/data/bookingRequest').BookingRequestRow);
+    })
+    .subscribe();
+  return () => void sb.removeChannel(channel);
+}
+
+// ---------- payment QR images (public 'payment-qr' folder) ----------
+
+const PAYMENT_QR_BUCKET = 'payment-qr';
+
+export function paymentQrUrl(path: string | null | undefined): string | null {
+  if (!path || !supabase) return null;
+  return supabase.storage.from(PAYMENT_QR_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Uploads a QR image and returns its storage path. */
+export async function uploadPaymentQr(id: string, image: Blob): Promise<string> {
+  const ext = image.type === 'image/png' ? 'png' : image.type === 'image/webp' ? 'webp' : 'jpg';
+  const path = `${id}-${Date.now()}.${ext}`;
+  const { error } = await client().storage.from(PAYMENT_QR_BUCKET).upload(path, image, { contentType: image.type || 'image/jpeg', upsert: false });
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Adding a QR needs the internet.' : error.message);
+  return path;
+}
+
+export async function removePaymentQrImage(path: string): Promise<void> {
+  await client().storage.from(PAYMENT_QR_BUCKET).remove([path]);
+}

@@ -16,6 +16,11 @@ export interface MobileBookingExtras {
   cancelReason?: string;
   /** Device that last wrote the row (phone or desktop id); for "new booking" alerts. */
   device?: string;
+  /** "HM-0042" once a requested booking is confirmed. */
+  bookingNo?: string;
+  /** Room held until this time (ISO) while the advance is awaited. */
+  holdUntil?: string;
+  requestId?: string;
 }
 
 export type MobileBooking = Booking & MobileBookingExtras;
@@ -79,6 +84,9 @@ export function bookingFromRow(row: BookingRow): MobileBooking {
     cancelledAt: row.cancelled_at ?? undefined,
     cancelReason: row.cancel_reason ?? undefined,
     device: row.device ?? undefined,
+    bookingNo: row.booking_no ?? undefined,
+    holdUntil: row.hold_until ?? undefined,
+    requestId: row.request_id ?? undefined,
   };
   return b;
 }
@@ -256,6 +264,10 @@ export function bookingToRow(
     id_photo_uploaded_at: b.idPhotoUploadedAt ?? null,
     cancelled_at: b.cancelledAt ?? null,
     cancel_reason: b.cancelReason ?? null,
+    // Only when set, so normal bookings never need these newer columns.
+    ...(b.bookingNo ? { booking_no: b.bookingNo } : {}),
+    ...(b.holdUntil ? { hold_until: b.holdUntil } : {}),
+    ...(b.requestId ? { request_id: b.requestId } : {}),
     // One account on both apps, so there is no "who" to record. A desktop
     // value already on the row is kept, because edits patch the cached row.
     created_by: null,

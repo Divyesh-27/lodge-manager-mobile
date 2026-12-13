@@ -1,4 +1,4 @@
-import type { EmployeeRow, InvoiceSettingsRow, RateModeRow, RateRuleRow, RoomModeRateRow, RoomRow } from './cloudRows';
+import type { EmployeeRow, InvoiceSettingsRow, PaymentQrRow, RateModeRow, RateRuleRow, RoomModeRateRow, RoomRow } from './cloudRows';
 import { cachedRow, commitRow, writeContext, type WriteContext } from './writeCore';
 
 /**
@@ -181,4 +181,63 @@ export async function saveEmployee(input: EmployeeInput, now: Date = new Date())
   } as EmployeeRow;
   await commitRow(c, { table: 'employees', entity: 'employees', row, op: existing ? 'update' : 'insert' });
   return id;
+}
+
+/** A room's floor and bed type (used to match booking requests). */
+export async function saveRoomDetails(roomNo: string, details: { floor: string; bedType: string }, now: Date = new Date()): Promise<void> {
+  const c = await writeContext();
+  const rooms = await allRows<RoomRow>(c, 'rooms');
+  const room = rooms.find((r) => r.room_no === roomNo);
+  if (!room) throw new Error(`Room ${roomNo} is not on this phone yet.`);
+  const row = {
+    ...room,
+    floor: details.floor.trim() || null,
+    bed_type: details.bedType.trim() || room.bed_type,
+    ...stamp(c, room.version, now),
+  } as RoomRow;
+  await commitRow(c, { table: 'rooms', entity: 'rooms', row, op: 'update' });
+}
+
+/** Adds or edits a payment QR code. `isDefault` makes it the only default. */
+export async function savePaymentQr(
+  input: { id?: string; label: string; upiId: string; payeeName: string; imagePath: string | null; isDefault: boolean },
+  now: Date = new Date(),
+): Promise<string> {
+  if (!input.label.trim()) throw new Error('Give the QR a name, for example "GPay – Divyesh".');
+  if (!input.imagePath && !input.upiId.trim()) throw new Error('Add the QR photo or a UPI ID.');
+  const c = await writeContext();
+  const all = await allRows<PaymentQrRow>(c, 'payment_qrs');
+  const id = input.id ?? `qr-${crypto.randomUUID()}`;
+  const old = all.find((q) => q.id === id);
+  const live = all.filter((q) => !q.deleted_at);
+  const row = {
+    ...(old ?? { created_at: now.toISOString(), sort_order: live.length }),
+    id,
+    label: input.label.trim(),
+    upi_id: input.upiId.trim() || null,
+    payee_name: input.payeeName.trim() || null,
+    image_path: input.imagePath,
+    // The first QR is the default even if not ticked.
+    is_default: input.isDefault || live.length === 0 || (live.length === 1 && !!old),
+    deleted_at: null,
+    ...stamp(c, old?.version, now),
+  } as PaymentQrRow;
+  await commitRow(c, { table: 'payment_qrs', entity: 'payment_qrs', row, op: old ? 'update' : 'insert' });
+  if (row.is_default) {
+    for (const q of live) {
+      if (q.id !== id && q.is_default) {
+        await commitRow(c, { table: 'payment_qrs', entity: 'payment_qrs', row: { ...q, is_default: false, ...stamp(c, q.version, now) } as PaymentQrRow, op: 'update' });
+      }
+    }
+  }
+  return id;
+}
+
+/** Removes a QR code on every device (kept as a deleted row so devices hear of it). */
+export async function deletePaymentQr(id: string, now: Date = new Date()): Promise<PaymentQrRow | null> {
+  const c = await writeContext();
+  const old = await cachedRow<PaymentQrRow>(c, 'payment_qrs', id);
+  if (!old) return null;
+  await commitRow(c, { table: 'payment_qrs', entity: 'payment_qrs', row: { ...old, deleted_at: now.toISOString(), is_default: false, ...stamp(c, old.version, now) } as PaymentQrRow, op: 'update' });
+  return old;
 }

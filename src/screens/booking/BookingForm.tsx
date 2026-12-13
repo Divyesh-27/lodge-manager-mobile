@@ -5,6 +5,7 @@ import { ChipSelect, NumberField, Stepper, Switch, TextField } from '@/component
 import { Button, Notice } from '@/components/ui';
 import { useData } from '@/data/store';
 import type { MobileBooking, MobileHistoryRecord } from '@/data/mappers';
+import { PaymentQrPanel } from '@/components/PaymentQrPanel';
 import { createBooking, snapshotForNewBooking, toLocalInput, updateBooking, type NewBookingInput } from '@/data/writes';
 import type { AdvancePayment } from '@/types';
 import { toLocalDateTimeString } from '@/utils/dateUtils';
@@ -464,6 +465,7 @@ export function BookingForm({
                 <TextField label="Advance note" hint="transaction id, optional" value={values.advanceNote} onChange={(v) => set('advanceNote', v)} />
               </>
             )}
+            {!completed && <PaymentQrPanel startOpen={values.advance > 0 && values.advancePayMode !== 'Cash'} />}
 
             <div className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
               <NumberField label="Discount" prefix="₹" value={values.discount} onChange={(v) => set('discount', v)} error={errorOf('discount')} />

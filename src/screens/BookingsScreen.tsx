@@ -1,5 +1,6 @@
+import { CallButton } from '@/components/CallButton';
 import { useMemo, useState } from 'react';
-import { CloudUpload, Plus, Search } from 'lucide-react';
+import { CalendarPlus, CloudUpload, Plus, Search } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
 import { Button, Empty, StatusPill } from '@/components/ui';
@@ -31,7 +32,7 @@ export function filterBookings(list: MobileBooking[], filter: Filter, query: str
   });
 }
 
-export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPrefill) => void }) {
+export function BookingsScreen({ onNewBooking, onReserve }: { onNewBooking: (p: BookingPrefill) => void; onReserve: () => void }) {
   const today = useToday();
   const bookings = useData((s) => s.bookings);
   const cacheLoaded = useData((s) => s.cacheLoaded);
@@ -83,11 +84,11 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
         ) : (
           <ul className="space-y-2">
             {list.map((b) => (
-              <li key={b.id} className="reveal">
+              <li key={b.id} className="reveal flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setDetails(b)}
-                  className="press-scale flex min-h-[72px] w-full items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left active:bg-secondary"
+                  className="press-scale flex min-h-[72px] min-w-0 flex-1 items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left active:bg-secondary"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-base font-semibold">{b.guestName}</div>
@@ -95,10 +96,16 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
                       Room {b.roomNos.join(', ')} · {formatDayLabel(normalizeToDayStr(b.checkIn))}
                       {formatTimeOf(b.checkIn) ? `, ${formatTimeOf(b.checkIn)}` : ''} · {b.days} night{b.days === 1 ? '' : 's'}
                     </div>
-                    <div className="text-sm text-muted-foreground">{b.mobile}</div>
+                    <div className="text-sm text-muted-foreground">
+                      {b.mobile}
+                      {b.bookingNo ? ` · ${b.bookingNo}` : ''}
+                    </div>
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <StatusPill state={b.isReservation ? 'reserved' : 'occupied'} />
+                    {b.holdUntil && (
+                      <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-500">Awaiting advance</span>
+                    )}
                     {!b.isReservation && getCheckoutDayStr(b.checkIn, b.days || 1) < today && (
                       <span className="rounded-full bg-destructive px-2.5 py-0.5 text-xs font-semibold text-white">Checkout overdue</span>
                     )}
@@ -111,6 +118,7 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
                     )}
                   </div>
                 </button>
+                <CallButton mobile={b.mobile} name={b.guestName} />
               </li>
             ))}
           </ul>
@@ -119,9 +127,14 @@ export function BookingsScreen({ onNewBooking }: { onNewBooking: (p: BookingPref
 
       {/* Primary action within thumb reach. */}
       <div className="pb-safe border-t bg-card px-4 pt-3">
-        <Button className="mb-3 min-h-[56px] w-full" onClick={() => onNewBooking({ roomNos: [], date: today, isReservation: false })}>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+        <Button variant="secondary" className="min-h-[56px] w-full" onClick={onReserve}>
+          <CalendarPlus size={20} aria-hidden /> Reserve
+        </Button>
+        <Button className="min-h-[56px] w-full" onClick={() => onNewBooking({ roomNos: [], date: today, isReservation: false })}>
           <Plus size={20} aria-hidden /> New booking
         </Button>
+        </div>
       </div>
 
       <BookingDetailsSheet booking={details} onClose={() => setDetails(null)} />

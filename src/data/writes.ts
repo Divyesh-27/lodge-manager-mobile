@@ -53,6 +53,9 @@ export interface NewBookingInput {
   rateModeId?: string;
   /** roomNo -> hand-typed per-night rate. */
   rateOverrides?: Record<string, number>;
+  /** Booking requests: hold the room until this time (ISO) and link the request. */
+  holdUntil?: string;
+  requestId?: string;
   customerGstin?: string;
 }
 
@@ -133,6 +136,8 @@ export async function createBooking(input: NewBookingInput, now: Date = new Date
     showDiscountOnInvoice: input.showDiscountOnInvoice ?? true,
     customerGstin: input.customerGstin?.trim().toUpperCase() || undefined,
     isReservation: input.isReservation,
+    holdUntil: input.holdUntil,
+    requestId: input.requestId,
     updated_at: now.toISOString(),
     version: 1,
     source: 'mobile',
@@ -277,6 +282,11 @@ export async function applyGuestForm(
     },
     now,
   );
+}
+
+/** A requested booking's advance came in: give it its booking number and end the hold. */
+export async function confirmHeldBooking(id: string, bookingNo: string, now: Date = new Date()): Promise<void> {
+  await patch(id, (row) => ({ ...row, booking_no: bookingNo, hold_until: null }), now);
 }
 
 /** Moves a checked-out bill to the 30-day Deleted bin, on every device. */

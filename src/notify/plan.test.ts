@@ -61,7 +61,7 @@ describe('checkout-first alerts', () => {
     const at = new Date(2026, 11, 11, 14, 42);
     const omkar = b({ id: 'o', guestName: 'Omkar', roomNos: ['207'], checkIn: '2026-12-10T10:00', days: 1, isReservation: false });
     const sunil = b({ id: 's', guestName: 'Sunil', roomNos: ['207'], checkIn: '2026-12-12T14:00', days: 1, isReservation: true });
-    const only = { arrival: false, checkout: false, summary: false, newBooking: false, guestForm: false, clash: true };
+    const only = { arrival: false, checkout: false, summary: false, newBooking: false, guestForm: false, clash: true, request: false };
     const plan = planAlerts([omkar, sunil], at, only);
     expect(plan.map((a) => `${a.at.getDate()} ${a.at.getHours()}`)).toEqual(['11 15', '11 18', '11 21', '12 9', '12 12', '12 15', '12 18', '12 21']);
     expect(plan[0].title).toBe('Room 207: check out Omkar first');

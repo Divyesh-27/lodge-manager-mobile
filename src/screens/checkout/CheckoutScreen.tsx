@@ -1,3 +1,4 @@
+import { PaymentQrPanel } from '@/components/PaymentQrPanel';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Plus, X } from 'lucide-react';
 import { DateTimeField } from '@/components/DateTimeField';
@@ -250,6 +251,7 @@ function AddAdvanceSheet({ open, bookingId, max, onClose }: { open: boolean; boo
       />
       <ChipSelect label="Paid by" value={payMode} options={PAY_MODES} onChange={(v) => v && setPayMode(v)} />
       <TextField label="Note" hint="transaction id, optional" value={note} onChange={setNote} />
+      <PaymentQrPanel startOpen={payMode !== 'Cash'} />
       {error && <div className="text-sm text-destructive">{error}</div>}
       <Button className="min-h-[56px] w-full" disabled={busy || amount <= 0 || amount > max} onClick={() => void save()}>
         {busy ? 'Saving…' : `Add ${formatRupees(amount)}`}

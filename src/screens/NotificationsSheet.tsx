@@ -11,6 +11,7 @@ const ITEMS: { key: keyof AlertSettings; label: string; hint: string }[] = [
   { key: 'clash', label: 'Checkout first', hint: 'Guest not checked out and the next guest arrives today or tomorrow; repeats until done' },
   { key: 'summary', label: 'Morning summary', hint: "8 AM: today's arrivals and checkouts" },
   { key: 'newBooking', label: 'New booking from another device', hint: 'Shown when the app has been opened recently' },
+  { key: 'request', label: 'Booking request filled', hint: 'A guest sent their details and room needs by the Reserve link' },
   { key: 'guestForm', label: 'Guest form filled', hint: 'A guest sent their details by the form link' },
 ];
 

@@ -6,6 +6,7 @@ import * as cloud from '@/sync/cloud';
 import { getCheckoutClashes } from '@/utils/availabilityUtils';
 import {
   clashAlert,
+  requestAlert,
   DEFAULT_ALERTS,
   guestFormAlert,
   newBookingAlert,
@@ -34,6 +35,8 @@ const FORMS_KEY = 'alert_seen_forms_v1';
 const PLAN_KEY = 'alert_plan_v1';
 const SCHEDULED_KINDS: AlertKind[] = ['arrival', 'checkout', 'summary', 'clash'];
 const CLASH_KEY = 'alert_seen_clashes_v1';
+const REQUESTS_KEY = 'alert_seen_requests_v1';
+export const OPEN_REQUESTS_EVENT = 'lodge:open-requests';
 
 const native = () => Capacitor.isNativePlatform();
 
@@ -171,6 +174,16 @@ async function announceClashes(bookings: MobileBooking[]) {
   if (fresh.length) await showNow(fresh.map((c) => ({ ...clashAlert(c, now), id: clashAlert(c, now).id + 1 })));
 }
 
+/** A booking request the guest has submitted and not announced yet. */
+async function announceRequest(row: { id: string; status: string; data: Parameters<typeof requestAlert>[0]['data'] }) {
+  if (row.status !== 'submitted' || !getAlertSettings().request) return;
+  const done = new Set(readJson<string[]>(REQUESTS_KEY, []));
+  if (done.has(row.id)) return;
+  done.add(row.id);
+  writeJson(REQUESTS_KEY, [...done].slice(-300));
+  await showNow([requestAlert(row, new Date())]);
+}
+
 /** A guest form that has been filled and not announced yet. */
 async function announceForm(row: cloud.GuestFormLike) {
   if (row.status !== 'submitted' || !getAlertSettings().guestForm) return;
@@ -210,8 +223,11 @@ export function startAlerts(openRoom: (roomNo: string) => void): () => void {
   stops.push(useData.subscribe(run));
   run();
 
-  // Guest forms: live while the app runs, plus any filled in the last day.
+  // Guest forms and booking requests: live while the app runs, plus any filled in the last day.
   stops.push(cloud.watchGuestForms((row) => void announceForm(row)));
+  stops.push(cloud.watchBookingRequests((row) => void announceRequest(row)));
+  for (const r of useData.getState().bookingRequests)
+    if (r.status === 'submitted' && r.submitted_at && Date.parse(r.submitted_at) > Date.now() - 86_400_000) void announceRequest(r);
   void (async () => {
     try {
       const ids = useData.getState().bookings.map((b) => b.id);
@@ -226,7 +242,12 @@ export function startAlerts(openRoom: (roomNo: string) => void): () => void {
   if (native()) {
     let handle: PluginListenerHandle | null = null;
     void LocalNotifications.addListener('localNotificationActionPerformed', (e) => {
-      const bookingId = (e.notification.extra as { bookingId?: string } | undefined)?.bookingId;
+      const extra = e.notification.extra as { bookingId?: string; kind?: string } | undefined;
+      if (extra?.kind === 'request') {
+        window.dispatchEvent(new Event(OPEN_REQUESTS_EVENT));
+        return;
+      }
+      const bookingId = extra?.bookingId;
       const b = bookingId ? useData.getState().bookings.find((x) => x.id === bookingId) : undefined;
       if (b?.roomNos[0]) openRoom(b.roomNos[0]);
     }).then((h) => (handle = h));
@@ -244,7 +265,7 @@ export function stopAlerts() {
 /** Signing out: drop scheduled alerts and what this phone remembers. */
 export async function clearAlerts() {
   stopAlerts();
-  [SEEN_KEY, FORMS_KEY, PLAN_KEY, CLASH_KEY].forEach((k) => localStorage.removeItem(k));
+  [SEEN_KEY, FORMS_KEY, PLAN_KEY, CLASH_KEY, REQUESTS_KEY].forEach((k) => localStorage.removeItem(k));
   if (!native()) return;
   const pending = await LocalNotifications.getPending();
   if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });

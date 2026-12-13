@@ -15,7 +15,8 @@ import type {
   StaffRole,
 } from '@/types';
 import { DEFAULT_RATE_MODES, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
-import { STAFF_TABLES, type CloudTable, type CloudTables } from './cloudRows';
+import { STAFF_TABLES, type CloudTable, type CloudTables, type PaymentQrRow } from './cloudRows';
+import type { BookingRequestRow } from './bookingRequest';
 import { revenueDayFromRow, type RevenueDay } from './revenueMappers';
 import {
   bookingFromRow,
@@ -59,6 +60,10 @@ export interface DerivedData {
   roomModeRates: RoomModeRates;
   /** Weekend and rate-period pricing; empty until the cloud has the table. */
   rateRules: RateRule[];
+  /** Payment QR codes, default first. */
+  paymentQrs: PaymentQrRow[];
+  /** Booking requests (Reserve booking links), newest first. */
+  bookingRequests: BookingRequestRow[];
   bookingRateSnapshots: Record<string, BookingRateSnapshot>;
 
   // Staff. Soft-deleted records are kept as the desktop's store keeps them:
@@ -147,6 +152,11 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
       isActive: r.is_active !== false,
     }));
 
+  const paymentQrs = (rows.payment_qrs ?? [])
+    .filter((q) => !q.deleted_at)
+    .sort((a, b) => Number(!!b.is_default) - Number(!!a.is_default) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.label.localeCompare(b.label));
+  const bookingRequests = [...(rows.booking_requests ?? [])].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+
   const employees = (rows.employees ?? []).map(employeeFromRow).sort((a, b) => a.name.localeCompare(b.name));
 
   return {
@@ -163,6 +173,8 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     activeRateModeId,
     roomModeRates,
     rateRules,
+    paymentQrs,
+    bookingRequests,
     bookingRateSnapshots,
     staffRoles: (rows.staff_roles ?? []).map(staffRoleFromRow),
     shifts: (rows.shifts ?? []).map(shiftFromRow),
@@ -181,4 +193,4 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
   };
 }
 
-export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', 'rate_rules', ...STAFF_TABLES, 'revenue_daily']));
+export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'booking_requests', ...STAFF_TABLES, 'revenue_daily']));

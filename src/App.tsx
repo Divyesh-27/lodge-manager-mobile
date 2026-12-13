@@ -1,3 +1,4 @@
+import { todayStr } from '@/utils/roomDayStatus';
 import { installRipples, withViewTransition } from '@/lib/motion';
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
@@ -27,7 +28,11 @@ import { CloudCheckSheet } from '@/screens/CloudCheckSheet';
 import { NeedsAttentionSheet } from '@/screens/NeedsAttentionSheet';
 import { startSync, stopSync } from '@/sync/engine';
 import { NotificationsSheet } from '@/screens/NotificationsSheet';
-import { askAlertPermission, clearAlerts, startAlerts } from '@/notify/notify';
+import { ReserveSheet } from '@/screens/requests/ReserveSheet';
+import { RequestsSheet } from '@/screens/requests/RequestsSheet';
+import { AddFab } from '@/components/AddFab';
+import { purgeOldSharedDocs } from '@/sync/cloud';
+import { askAlertPermission, clearAlerts, OPEN_REQUESTS_EVENT, startAlerts } from '@/notify/notify';
 import { useSyncStatus } from '@/sync/useSyncStatus';
 import { useTheme } from '@/theme/theme';
 
@@ -106,7 +111,19 @@ export default function App() {
       localStorage.setItem('alert_permission_asked', '1');
       void askAlertPermission().catch(() => undefined);
     }
-    return startAlerts((roomNo) => openRoomRef.current(roomNo));
+    // Bill/receipt links last 7 days; clear old PDFs from the cloud once a day.
+    const today = todayStr();
+    if (localStorage.getItem('shared_docs_purged_on') !== today) {
+      localStorage.setItem('shared_docs_purged_on', today);
+      void purgeOldSharedDocs().catch(() => undefined);
+    }
+    const openRequests = () => setOverlay('requests');
+    window.addEventListener(OPEN_REQUESTS_EVENT, openRequests);
+    const stop = startAlerts((roomNo) => openRoomRef.current(roomNo));
+    return () => {
+      window.removeEventListener(OPEN_REQUESTS_EVENT, openRequests);
+      stop();
+    };
   }, [auth.status]);
 
   // Android back: overlay -> sidebar -> other tab -> Dashboard -> leave.
@@ -136,11 +153,16 @@ export default function App() {
   return (
     <div className="flex h-full flex-col">
       <main key={tab} className={`min-h-0 flex-1 ${SUPPORTS_VT ? '' : 'screen-in'}`}>
-        {tab === 'dashboard' && <DashboardScreen sync={sync} onOpenRoom={openRoom} />}
+        {tab === 'dashboard' && <DashboardScreen sync={sync} onOpenRoom={openRoom} onOpenRequests={() => setOverlay('requests')} />}
         {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} focusRoom={focusRoom} onFocusDone={() => setFocusRoom(null)} />}
         {tab === 'calendar' && <CalendarScreen onNewBooking={setNewBooking} />}
-        {tab === 'bookings' && <BookingsScreen onNewBooking={setNewBooking} />}
+        {tab === 'bookings' && <BookingsScreen onNewBooking={setNewBooking} onReserve={() => setOverlay('reserve')} />}
       </main>
+
+      {/* "+": New booking / Reserve booking (Bookings has its own buttons). */}
+      {tab !== 'bookings' && !overlay && !newBooking && (
+        <AddFab onNewBooking={() => setNewBooking({ roomNos: [], date: todayStr(), isReservation: false })} onReserve={() => setOverlay('reserve')} />
+      )}
 
       <SyncErrorBanner online={sync.online} />
       <UpdateBanner />
@@ -224,6 +246,8 @@ export default function App() {
       <CloudCheckSheet open={overlay === 'cloud-check'} onClose={() => setOverlay(null)} />
       <NeedsAttentionSheet open={overlay === 'needs-attention'} onClose={() => setOverlay(null)} />
       <NotificationsSheet open={overlay === 'notifications'} onClose={() => setOverlay(null)} />
+      <ReserveSheet open={overlay === 'reserve'} onClose={() => setOverlay(null)} onSent={() => setSaved('Request link sent')} />
+      <RequestsSheet open={overlay === 'requests'} onClose={() => setOverlay(null)} />
 
       {newBooking && (
         <BookingForm

@@ -185,6 +185,8 @@
   const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
   const $ = (id) => document.getElementById(id);
+  // Booking request links (#r=...) have their own page.
+  if (new URLSearchParams(location.hash.slice(1)).get('r')) location.replace('request.html' + location.hash);
   const token = new URLSearchParams(location.hash.slice(1)).get('t') || '';
   const FIELDS = ['guest_name','mobile','address','persons','other_persons','age','occupation','identity_proof_type',
                   'coming_from','going_to','car_no','car_model','customer_gstin'];

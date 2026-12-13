@@ -1,6 +1,6 @@
 import { useCountUp } from '@/lib/motion';
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, LogOut, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Inbox, LogOut, X } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { SyncChip } from '@/components/SyncChip';
 import { Button, Empty, Notice, Row, STATE_BG, Section } from '@/components/ui';
@@ -39,9 +39,11 @@ function whenLabel(checkIn: string, today: string): string {
   return time ? `${d}, ${time}` : d;
 }
 
-export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpenRoom?: (roomNo: string) => void }) {
+export function DashboardScreen({ sync, onOpenRoom, onOpenRequests }: { sync: SyncStatus; onOpenRoom?: (roomNo: string) => void; onOpenRequests?: () => void }) {
   const today = useToday();
-  const { rooms, bookings, roomStatus, rateModes, activeRateModeId, roomModeRates, cacheLoaded, lastSyncAt } = useData();
+  const { rooms, bookings, roomStatus, rateModes, activeRateModeId, roomModeRates, cacheLoaded, lastSyncAt, bookingRequests } = useData();
+  const toFill = bookingRequests.filter((r) => r.status === 'submitted').length;
+  const awaiting = bookingRequests.filter((r) => r.status === 'offered').length;
 
   // Same rule as the desktop Dashboard: who is in each room right now (a guest
   // due out but not checked out still occupies it).
@@ -91,6 +93,25 @@ export function DashboardScreen({ sync, onOpenRoom }: { sync: SyncStatus; onOpen
           <Notice tone="warn">
             {lastSyncAt ? 'The cloud has no rooms yet. Add them on the desktop; they appear here on the next sync.' : 'Not synced yet. Connect to the internet to pull the desktop data.'}
           </Notice>
+        )}
+
+        {(toFill > 0 || awaiting > 0) && (
+          <button
+            type="button"
+            onClick={onOpenRequests}
+            className="press-scale screen-in flex w-full items-center gap-3 rounded-2xl border border-accent/50 bg-accent/10 px-4 py-3 text-left active:bg-accent/20"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/20 text-accent">
+              <Inbox size={20} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Booking requests</span>
+              <span className="block text-sm text-muted-foreground">
+                {[toFill ? `${toFill} to pick a room` : '', awaiting ? `${awaiting} awaiting advance` : ''].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            <ChevronRight size={18} className="text-muted-foreground" aria-hidden />
+          </button>
         )}
 
         <div className="grid grid-cols-2 gap-3">

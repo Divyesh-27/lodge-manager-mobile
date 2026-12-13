@@ -20,6 +20,7 @@ import { BillSheet } from './BillSheet';
 import { ReceiptSheet } from './ReceiptSheet';
 import { Button, Notice, Row, Sheet, StatusPill } from './ui';
 import { GuestFormPanel } from './GuestFormPanel';
+import { CallButton } from './CallButton';
 
 type Action = 'advance' | 'cancel' | 'edit' | 'receipt' | 'checkout' | 'bill' | null;
 
@@ -213,7 +214,18 @@ export function BookingDetailsSheet({
                 {b.persons}
                 {b.otherPersons ? ` (${b.otherPersons})` : ''}
               </Row>
-              <Row label="Mobile">{b.mobile || '-'}</Row>
+              <Row label="Mobile">
+                <span className="inline-flex items-center gap-3">
+                  {b.mobile || '-'}
+                  <CallButton mobile={b.mobile} name={b.guestName} />
+                </span>
+              </Row>
+              {(b as MobileBooking).bookingNo && <Row label="Booking no.">{(b as MobileBooking).bookingNo}</Row>}
+              {(b as MobileBooking).holdUntil && (
+                <Row label="Room held till">
+                  <span className="text-amber-500">{formatDateTime((b as MobileBooking).holdUntil)} · awaiting advance</span>
+                </Row>
+              )}
               <Row label="Address">{b.address || '-'}</Row>
               {(b.coming || b.going) && (
                 <Row label="Travel">

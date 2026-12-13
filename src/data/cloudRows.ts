@@ -68,6 +68,12 @@ export interface BookingRow extends Bookkeeping {
   cancelled_at?: string | null;
   /** Set when a bill is moved to the 30-day Deleted bin. */
   deleted_at?: string | null;
+  /** "HM-0042": given when a requested booking's advance is received (13 Dec 2026). */
+  booking_no?: string | null;
+  /** A requested booking holds its room until this time unless the advance comes in. */
+  hold_until?: string | null;
+  /** The booking request (link) this booking came from. */
+  request_id?: string | null;
   cancel_reason?: string | null;
   created_by?: string | null;
 }
@@ -141,6 +147,18 @@ export interface RateRuleRow extends Bookkeeping {
   start_date: string | null;
   end_date: string | null;
   is_active: boolean | null;
+  deleted_at: string | null;
+}
+
+/** A payment QR code (Admin > Payment QR codes); the image is in the public 'payment-qr' folder. */
+export interface PaymentQrRow extends Bookkeeping {
+  id: string;
+  label: string;
+  upi_id: string | null;
+  payee_name: string | null;
+  image_path: string | null;
+  is_default: boolean | null;
+  sort_order: number | null;
   deleted_at: string | null;
 }
 
@@ -307,6 +325,8 @@ export interface CloudTables {
   rate_modes: RateModeRow;
   room_mode_rates: RoomModeRateRow;
   rate_rules: RateRuleRow;
+  payment_qrs: PaymentQrRow;
+  booking_requests: import('./bookingRequest').BookingRequestRow & Bookkeeping;
   staff_roles: StaffRoleRow;
   shifts: ShiftRow;
   employees: EmployeeRow;
@@ -341,6 +361,8 @@ export const CLOUD_TABLES: CloudTable[] = [
   'rate_modes',
   'room_mode_rates',
   'rate_rules',
+  'payment_qrs',
+  'booking_requests',
   'bookings',
   ...STAFF_TABLES,
   'revenue_daily',
@@ -353,4 +375,4 @@ export const CLOUD_TABLES: CloudTable[] = [
  */
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
-export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', ...STAFF_TABLES, 'revenue_daily']);
+export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'booking_requests', ...STAFF_TABLES, 'revenue_daily']);

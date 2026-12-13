@@ -8,7 +8,7 @@ import type { MobileBooking } from '@/data/mappers';
  * bookings on every sync, so they fire even when the app is closed.
  */
 
-export type AlertKind = 'arrival' | 'checkout' | 'summary' | 'newBooking' | 'guestForm' | 'clash';
+export type AlertKind = 'arrival' | 'checkout' | 'summary' | 'newBooking' | 'guestForm' | 'clash' | 'request';
 
 export interface AlertSettings {
   arrival: boolean;
@@ -18,9 +18,11 @@ export interface AlertSettings {
   guestForm: boolean;
   /** Guest not checked out while the next guest arrives today or tomorrow. */
   clash: boolean;
+  /** A guest filled a Reserve booking request. */
+  request: boolean;
 }
 
-export const DEFAULT_ALERTS: AlertSettings = { arrival: true, checkout: true, summary: true, newBooking: true, guestForm: true, clash: true };
+export const DEFAULT_ALERTS: AlertSettings = { arrival: true, checkout: true, summary: true, newBooking: true, guestForm: true, clash: true, request: true };
 
 /** Clash reminders repeat at these hours (local) until the guest is checked out. */
 export const CLASH_HOURS = [9, 12, 15, 18, 21];
@@ -187,5 +189,17 @@ export function guestFormAlert(form: { id: string; booking_id: string; room_nos:
     title: `Guest form filled: ${form.data?.guest_name || 'Guest'}`,
     body: `Room ${form.room_nos.join(', ') || '-'} · check the details and check them in.`,
     bookingId: form.booking_id,
+  };
+}
+
+export function requestAlert(r: { id: string; data: { guest_name?: string; nights?: string; check_in_date?: string; room_type?: string } | null }, now: Date): PlannedAlert {
+  const d = r.data ?? {};
+  const nights = Number(d.nights) || 1;
+  return {
+    id: alertId(`request:${r.id}`),
+    kind: 'request',
+    at: now,
+    title: `New booking request: ${d.guest_name || 'Guest'}`,
+    body: `${d.check_in_date ? d.check_in_date.split('-').reverse().join('-') : ''} · ${nights} night${nights === 1 ? '' : 's'}${d.room_type && d.room_type !== 'Any' ? ` · ${d.room_type}` : ''}. Pick a room and send the payment request.`,
   };
 }
