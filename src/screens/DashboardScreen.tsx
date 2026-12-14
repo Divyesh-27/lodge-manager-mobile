@@ -6,10 +6,10 @@ import { SyncChip } from '@/components/SyncChip';
 import { Button, Empty, Notice, Row, STATE_BG, Section } from '@/components/ui';
 import { useData } from '@/data/store';
 import { formatRupees } from '@/lib/format';
-import { useToday } from '@/lib/useToday';
+import { useMinute, useToday } from '@/lib/useToday';
 import type { SyncStatus } from '@/sync/useSyncStatus';
 import type { RoomStatusType } from '@/types';
-import { getCheckoutClashes, getRoomStatusNow, normalizeToDayStr } from '@/utils/availabilityUtils';
+import { checkoutTimeLabel, getCheckoutFirst, getRoomStatusNow, normalizeToDayStr } from '@/utils/availabilityUtils';
 import { formatTimeOf } from '@/lib/datetime';
 import { getActiveRateMode, getActiveRoomRate } from '@/utils/rateModeUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
@@ -41,7 +41,8 @@ function whenLabel(checkIn: string, today: string): string {
 
 export function DashboardScreen({ sync, onOpenRoom, onOpenRequests }: { sync: SyncStatus; onOpenRoom?: (roomNo: string) => void; onOpenRequests?: () => void }) {
   const today = useToday();
-  const { rooms, bookings, roomStatus, rateModes, activeRateModeId, roomModeRates, cacheLoaded, lastSyncAt, bookingRequests } = useData();
+  const { rooms, bookings, roomStatus, rateModes, activeRateModeId, roomModeRates, cacheLoaded, lastSyncAt, bookingRequests, checkoutPolicy } = useData();
+  const minute = useMinute();
   const toFill = bookingRequests.filter((r) => r.status === 'submitted').length;
   const awaiting = bookingRequests.filter((r) => r.status === 'offered').length;
 
@@ -51,7 +52,8 @@ export function DashboardScreen({ sync, onOpenRoom, onOpenRequests }: { sync: Sy
     () => new Map(rooms.map((r) => [r.roomNo, getRoomStatusNow(r.roomNo, bookings, roomStatus)])),
     [rooms, bookings, roomStatus, today],
   );
-  const clashes = useMemo(() => getCheckoutClashes(bookings), [bookings, today]);
+  // Checkout first: past the checkout day, past the checkout time today, or the next guest is due (14 Dec 2026).
+  const clashes = useMemo(() => getCheckoutFirst(bookings, new Date(), checkoutPolicy), [bookings, minute, checkoutPolicy]);
   const clashRooms = useMemo(() => new Set(clashes.map((c) => c.roomNo)), [clashes]);
   const counts = useMemo(() => {
     const c: Record<CountKey, number> = { available: 0, occupied: 0, reserved: 0, cleaning: 0, maintenance: 0, clash: clashRooms.size };
@@ -161,8 +163,16 @@ export function DashboardScreen({ sync, onOpenRoom, onOpenRequests }: { sync: Sy
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{c.staying.guestName} not checked out</span>
                   <span className="block truncate text-sm text-muted-foreground">
-                    {c.overdueDays > 0 ? `${c.overdueDays} day${c.overdueDays === 1 ? '' : 's'} overdue · ` : ''}
-                    {c.arriving.guestName} arrives {whenLabel(c.arriving.checkIn, today)}
+                    {[
+                      c.overdueDays > 0
+                        ? `${c.overdueDays} day${c.overdueDays === 1 ? '' : 's'} overdue`
+                        : c.pastTime
+                          ? `Checkout time ${checkoutTimeLabel(checkoutPolicy.time)} passed`
+                          : '',
+                      c.arriving ? `${c.arriving.guestName} arrives ${whenLabel(c.arriving.checkIn, today)}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </span>
                 <ChevronRight size={18} className="shrink-0 text-muted-foreground" aria-hidden />

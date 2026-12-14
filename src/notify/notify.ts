@@ -3,7 +3,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { useData } from '@/data/store';
 import type { MobileBooking } from '@/data/mappers';
 import * as cloud from '@/sync/cloud';
-import { getCheckoutClashes } from '@/utils/availabilityUtils';
+import { getCheckoutFirst } from '@/utils/availabilityUtils';
 import {
   clashAlert,
   requestAlert,
@@ -113,7 +113,8 @@ const toNative = (a: PlannedAlert, scheduled: boolean) => ({
 async function reschedule(bookings: MobileBooking[]) {
   if (!native() || (await alertPermission()) !== 'granted') return;
   await ensureChannel();
-  const plan = planAlerts(bookings, new Date(), getAlertSettings());
+  const policy = useData.getState().checkoutPolicy;
+  const plan = planAlerts(bookings, new Date(), getAlertSettings(), policy);
   const signature = JSON.stringify(plan.map((a) => [a.id, a.at.getTime(), a.title, a.body]));
   const pending = await LocalNotifications.getPending();
   const ours = pending.notifications.filter((n) => SCHEDULED_KINDS.includes((n.extra as { kind?: AlertKind } | undefined)?.kind as AlertKind));
@@ -155,8 +156,9 @@ async function announceNewBookings(bookings: MobileBooking[]) {
 async function announceClashes(bookings: MobileBooking[]) {
   if (!getAlertSettings().clash) return;
   const now = new Date();
-  const clashes = getCheckoutClashes(bookings, now);
-  const keys = clashes.map((c) => `${c.roomNo}:${c.staying.id}:${c.arriving.id}`);
+  const policy = useData.getState().checkoutPolicy;
+  const clashes = getCheckoutFirst(bookings, now, policy);
+  const keys = clashes.map((c) => `${c.roomNo}:${c.staying.id}:${c.arriving?.id ?? ''}`);
   const shown = new Set(readJson<string[]>(CLASH_KEY, []));
   const fresh = clashes.filter((_, i) => !shown.has(keys[i]));
   // Remember only current clashes, so a clash that comes back is shown again.
@@ -171,7 +173,7 @@ async function announceClashes(bookings: MobileBooking[]) {
     if (delivered.length) await LocalNotifications.removeDeliveredNotifications({ notifications: delivered });
   }
   // A distinct id from the scheduled reminders, so a replan doesn't cancel it.
-  if (fresh.length) await showNow(fresh.map((c) => ({ ...clashAlert(c, now), id: clashAlert(c, now).id + 1 })));
+  if (fresh.length) await showNow(fresh.map((c) => ({ ...clashAlert(c, now, policy), id: clashAlert(c, now, policy).id + 1 })));
 }
 
 /** A booking request the guest has submitted and not announced yet. */
@@ -206,13 +208,16 @@ export function startAlerts(openRoom: (roomNo: string) => void): () => void {
   started = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastBookings: MobileBooking[] | null = null;
+  let lastPolicy: unknown = null;
 
   const run = () => {
     const s = useData.getState();
     // Wait for the first finished pull, so a fresh install doesn't announce everything.
     if (!s.cacheLoaded || !s.lastSyncAt) return;
-    if (s.bookings === lastBookings) return;
+    // Plan again when bookings or the Admin checkout time change.
+    if (s.bookings === lastBookings && s.checkoutPolicy === lastPolicy) return;
     lastBookings = s.bookings;
+    lastPolicy = s.checkoutPolicy;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       void reschedule(s.bookings).catch((e) => console.warn('[alerts] schedule failed', e));

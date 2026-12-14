@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { fromTimeParts, joinDateTime, splitDateTime, toTimeParts, type Meridiem } from '@/lib/datetime';
 import { monthTitle } from '@/lib/format';
 import { formatTime12h } from '@/utils/salaryCycleUtils';
@@ -201,6 +201,74 @@ export function DateTimeField({
           {formatDayLabel(draftDate)}, {formatTime12h(fromTimeParts(parts))}
         </div>
         <Button className="min-h-[56px] w-full" onClick={done}>
+          Done
+        </Button>
+      </Sheet>
+    </>
+  );
+}
+
+/**
+ * A time of day ("HH:MM", 24-hour) shown and picked on a 12-hour clock
+ * (14 Dec 2026, for the lodge checkout time). Not the phone's own picker.
+ */
+export function TimeField({ label, value, onChange, hint }: { label: string; value: string; onChange: (v: string) => void; hint?: string }) {
+  const [open, setOpen] = useState(false);
+  const [parts, setParts] = useState(() => toTimeParts(value));
+  return (
+    <>
+      <Field label={label} hint={hint}>
+        <button
+          type="button"
+          onClick={() => {
+            setParts(toTimeParts(value));
+            setOpen(true);
+          }}
+          className={triggerCls}
+        >
+          <span className="truncate">{formatTime12h(value)}</span>
+          <Clock size={20} className="shrink-0 text-muted-foreground" aria-hidden />
+        </button>
+      </Field>
+      <Sheet open={open} onClose={() => setOpen(false)} title={label}>
+        <div className="grid grid-cols-[1fr_auto_1fr_1.2fr] items-center gap-2">
+          <select aria-label="Hour" value={parts.hour} onChange={(e) => setParts((p) => ({ ...p, hour: Number(e.target.value) }))} className={selectCls}>
+            {HOURS.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
+          <span className="text-lg font-bold">:</span>
+          <select aria-label="Minute" value={parts.minute} onChange={(e) => setParts((p) => ({ ...p, minute: Number(e.target.value) }))} className={selectCls}>
+            {MINUTES.map((m) => (
+              <option key={m} value={m}>
+                {String(m).padStart(2, '0')}
+              </option>
+            ))}
+          </select>
+          <div className="grid grid-cols-2 gap-1">
+            {(['AM', 'PM'] as Meridiem[]).map((x) => (
+              <button
+                key={x}
+                type="button"
+                onClick={() => setParts((p) => ({ ...p, meridiem: x }))}
+                aria-pressed={parts.meridiem === x}
+                className={`min-h-[52px] rounded-lg text-sm font-bold ${parts.meridiem === x ? 'bg-accent text-accent-foreground' : 'bg-secondary text-secondary-foreground'}`}
+              >
+                {x}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="rounded-lg bg-secondary/60 px-4 py-3 text-center text-base font-semibold">{formatTime12h(fromTimeParts(parts))}</div>
+        <Button
+          className="w-full"
+          onClick={() => {
+            onChange(fromTimeParts(parts));
+            setOpen(false);
+          }}
+        >
           Done
         </Button>
       </Sheet>

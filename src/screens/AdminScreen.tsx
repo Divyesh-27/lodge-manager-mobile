@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { PaymentQrs } from './admin/PaymentQrs';
 import { RoomDetails } from './admin/RoomDetails';
-import { ArrowLeft, BedDouble, Building2, CalendarRange, QrCode, ChevronRight, IndianRupee, Plus, Shield, Sparkles, Trash2, Users } from 'lucide-react';
+import { CheckoutTime } from './admin/CheckoutTime';
+import { checkoutTimeLabel } from '@/utils/availabilityUtils';
+import { ArrowLeft, BedDouble, Building2, CalendarRange, Clock, QrCode, ChevronRight, IndianRupee, Plus, Shield, Sparkles, Trash2, Users } from 'lucide-react';
 import { ChipSelect, NumberField, Switch, TextField } from '@/components/fields';
 import { Button, Notice, Section, Sheet } from '@/components/ui';
 import { DateField, DateTimeField } from '@/components/DateTimeField';
@@ -13,7 +15,7 @@ import type { Employee } from '@/types';
 import { getRoomRateForMode } from '@/utils/rateModeUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 
-type Page = 'home' | 'seasonRates' | 'ratePeriods' | 'employees' | 'qrs' | 'rooms';
+type Page = 'home' | 'seasonRates' | 'ratePeriods' | 'employees' | 'qrs' | 'rooms' | 'checkout';
 
 function AdminItem({ icon, label, subtitle, onClick, disabled }: { icon: React.ReactNode; label: string; subtitle: string; onClick?: () => void; disabled?: boolean }) {
   return (
@@ -39,7 +41,7 @@ function AdminItem({ icon, label, subtitle, onClick, disabled }: { icon: React.R
 export function AdminScreen({ onClose }: { onClose: () => void }) {
   const [page, setPage] = useState<Page>('home');
   const [sheet, setSheet] = useState<'season' | 'hotel' | 'allowlist' | null>(null);
-  const { rateModes, activeRateModeId, invoiceSettings, employees, rateRules, paymentQrs } = useData();
+  const { rateModes, activeRateModeId, invoiceSettings, employees, rateRules, paymentQrs, checkoutPolicy } = useData();
   const weekendOn = rateRules.some((r) => r.kind === 'weekend' && r.isActive);
   const periodCount = rateRules.filter((r) => r.kind === 'period').length;
   const activeName = rateModes?.find((m) => m.id === activeRateModeId)?.name ?? 'Normal';
@@ -58,7 +60,7 @@ export function AdminScreen({ onClose }: { onClose: () => void }) {
         >
           <ArrowLeft size={22} />
         </button>
-        <h1 className="flex-1 text-lg font-bold">{page === 'home' ? 'Admin Controls' : page === 'seasonRates' ? 'Season rates' : page === 'ratePeriods' ? 'Weekends & rate periods' : page === 'qrs' ? 'Payment QR codes' : page === 'rooms' ? 'Rooms' : 'Employees'}</h1>
+        <h1 className="flex-1 text-lg font-bold">{page === 'home' ? 'Admin Controls' : page === 'seasonRates' ? 'Season rates' : page === 'ratePeriods' ? 'Weekends & rate periods' : page === 'qrs' ? 'Payment QR codes' : page === 'rooms' ? 'Rooms' : page === 'checkout' ? 'Checkout time' : 'Employees'}</h1>
         <span className="pr-3 text-xs text-muted-foreground">v{__APP_VERSION__}</span>
       </div>
 
@@ -76,6 +78,12 @@ export function AdminScreen({ onClose }: { onClose: () => void }) {
               />
             </Section>
             <Section title="Staff">
+              <AdminItem
+                icon={<Clock size={20} />}
+                label="Checkout time"
+                subtitle={checkoutPolicy.enabled ? `${checkoutTimeLabel(checkoutPolicy.time)} · late rooms go to Checkout first` : 'Off'}
+                onClick={() => setPage('checkout')}
+              />
               <AdminItem icon={<QrCode size={20} />} label="Payment QR codes" subtitle={`${paymentQrs.length} QR code${paymentQrs.length === 1 ? '' : 's'} · shown on advance and check-in forms`} onClick={() => setPage('qrs')} />
               <AdminItem icon={<BedDouble size={20} />} label="Rooms: floor & beds" subtitle="Used to match booking requests" onClick={() => setPage('rooms')} />
               <AdminItem icon={<Users size={20} />} label="Employees" subtitle={`${activeStaff} active · add, edit, salary, joining date`} onClick={() => setPage('employees')} />
@@ -90,6 +98,7 @@ export function AdminScreen({ onClose }: { onClose: () => void }) {
         {page === 'ratePeriods' && <RatePeriods />}
         {page === 'employees' && <Employees />}
         {page === 'qrs' && <PaymentQrs />}
+        {page === 'checkout' && <CheckoutTime />}
         {page === 'rooms' && <RoomDetails />}
       </div>
 

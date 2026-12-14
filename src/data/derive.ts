@@ -1,3 +1,4 @@
+import { DEFAULT_CHECKOUT_POLICY, type CheckoutPolicy } from '@/utils/availabilityUtils';
 import type {
   AttendanceRecord,
   BookingRateSnapshot,
@@ -43,6 +44,8 @@ export type RowsByTable = { [T in CloudTable]?: CloudTables[T][] };
 
 /** Everything the screens read. Derived from cached cloud rows; never edited directly. */
 export interface DerivedData {
+  /** Lodge checkout time from Admin (cloud app_settings); on at 12:00 when not set. */
+  checkoutPolicy: CheckoutPolicy;
   rooms: Room[];
   bookings: MobileBooking[];
   history: MobileHistoryRecord[];
@@ -155,6 +158,10 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
   const paymentQrs = (rows.payment_qrs ?? [])
     .filter((q) => !q.deleted_at)
     .sort((a, b) => Number(!!b.is_default) - Number(!!a.is_default) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.label.localeCompare(b.label));
+  const appSettings = (rows.app_settings ?? []).find((r) => r.id === 'default');
+  const checkoutPolicy: CheckoutPolicy = appSettings
+    ? { enabled: appSettings.checkout_time_enabled !== false, time: appSettings.checkout_time || DEFAULT_CHECKOUT_POLICY.time }
+    : DEFAULT_CHECKOUT_POLICY;
   const bookingRequests = [...(rows.booking_requests ?? [])].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 
   const employees = (rows.employees ?? []).map(employeeFromRow).sort((a, b) => a.name.localeCompare(b.name));
@@ -174,6 +181,7 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
     roomModeRates,
     rateRules,
     paymentQrs,
+    checkoutPolicy,
     bookingRequests,
     bookingRateSnapshots,
     staffRoles: (rows.staff_roles ?? []).map(staffRoleFromRow),
@@ -193,4 +201,4 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
   };
 }
 
-export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'booking_requests', ...STAFF_TABLES, 'revenue_daily']));
+export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily']));

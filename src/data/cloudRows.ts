@@ -316,6 +316,14 @@ export interface RevenueDailyRow extends Bookkeeping {
   booking_count?: number | null;
 }
 
+/** One settings row the staff change (id 'default'). 14 Dec 2026. */
+export interface AppSettingsRow extends Bookkeeping {
+  id: string;
+  show_qr_on_guest_form?: boolean | null;
+  checkout_time_enabled?: boolean | null;
+  checkout_time?: string | null;
+}
+
 /** Tables the phone caches, with their row types. */
 export interface CloudTables {
   bookings: BookingRow;
@@ -328,6 +336,7 @@ export interface CloudTables {
   room_mode_rates: RoomModeRateRow;
   rate_rules: RateRuleRow;
   payment_qrs: PaymentQrRow;
+  app_settings: AppSettingsRow;
   booking_requests: import('./bookingRequest').BookingRequestRow & Bookkeeping;
   staff_roles: StaffRoleRow;
   shifts: ShiftRow;
@@ -364,6 +373,7 @@ export const CLOUD_TABLES: CloudTable[] = [
   'room_mode_rates',
   'rate_rules',
   'payment_qrs',
+  'app_settings',
   'booking_requests',
   'bookings',
   ...STAFF_TABLES,
@@ -377,4 +387,4 @@ export const CLOUD_TABLES: CloudTable[] = [
  */
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
-export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'booking_requests', ...STAFF_TABLES, 'revenue_daily']);
+export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily']);

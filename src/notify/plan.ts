@@ -1,4 +1,13 @@
-import { getCheckoutClashes, getCheckoutDayStr, normalizeToDayStr, type CheckoutClash } from '@/utils/availabilityUtils';
+import {
+  checkoutDeadline,
+  checkoutTimeLabel,
+  DEFAULT_CHECKOUT_POLICY,
+  getCheckoutDayStr,
+  getCheckoutFirst,
+  normalizeToDayStr,
+  type CheckoutFirstItem,
+  type CheckoutPolicy,
+} from '@/utils/availabilityUtils';
 import { formatTimeOf } from '@/lib/datetime';
 import type { MobileBooking } from '@/data/mappers';
 
@@ -16,7 +25,7 @@ export interface AlertSettings {
   summary: boolean;
   newBooking: boolean;
   guestForm: boolean;
-  /** Guest not checked out while the next guest arrives today or tomorrow. */
+  /** "Checkout first": guest still in past the checkout time or day, or the next guest is due. */
   clash: boolean;
   /** A guest filled a Reserve booking request. */
   request: boolean;
@@ -62,8 +71,13 @@ export function parseLocal(value: string | undefined | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** When a checked-in guest is due out: the check-out day, at the check-in time. */
-export function checkoutAt(b: Pick<MobileBooking, 'checkIn' | 'days'>): Date | null {
+/**
+ * When a checked-in guest is due out: the check-out day at the lodge checkout
+ * time (Admin, 14 Dec 2026), or at the check-in time when that rule is off.
+ */
+export function checkoutAt(b: Pick<MobileBooking, 'checkIn' | 'days'>, policy: CheckoutPolicy = { enabled: false, time: '12:00' }): Date | null {
+  const deadline = checkoutDeadline(b, policy);
+  if (deadline) return deadline;
   const start = parseLocal(b.checkIn);
   const day = parseLocal(getCheckoutDayStr(b.checkIn, b.days || 1));
   if (!start || !day) return null;
@@ -75,7 +89,12 @@ const rooms = (b: MobileBooking) => `Room ${b.roomNos.join(', ') || '-'}`;
 const dayStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Alerts to schedule from now on, soonest first. `bookings` are the open ones (reserved or staying). */
-export function planAlerts(bookings: MobileBooking[], now: Date, settings: AlertSettings = DEFAULT_ALERTS): PlannedAlert[] {
+export function planAlerts(
+  bookings: MobileBooking[],
+  now: Date,
+  settings: AlertSettings = DEFAULT_ALERTS,
+  policy: CheckoutPolicy = DEFAULT_CHECKOUT_POLICY,
+): PlannedAlert[] {
   const out: PlannedAlert[] = [];
   const horizon = now.getTime() + PLAN_DAYS * 86_400_000;
   const live = bookings;
@@ -98,14 +117,14 @@ export function planAlerts(bookings: MobileBooking[], now: Date, settings: Alert
       }
     }
     if (settings.checkout && !b.isReservation) {
-      const at = checkoutAt(b);
+      const at = checkoutAt(b, policy);
       if (at && at > now && at.getTime() <= horizon) {
         out.push({
-          id: alertId(`checkout:${b.id}:${b.checkIn}:${b.days}`),
+          id: alertId(`checkout:${b.id}:${b.checkIn}:${b.days}:${policy.enabled ? policy.time : ''}`),
           kind: 'checkout',
           at,
-          title: `Checkout due: ${rooms(b)}`,
-          body: `${b.guestName} · due now. Open the app to check out.`,
+          title: policy.enabled ? `Checkout time ${checkoutTimeLabel(policy.time)}: ${rooms(b)}` : `Checkout due: ${rooms(b)}`,
+          body: `${b.guestName} · due out now. If they are still in, the room goes to Checkout first.`,
           bookingId: b.id,
         });
       }
@@ -129,14 +148,25 @@ export function planAlerts(bookings: MobileBooking[], now: Date, settings: Alert
   }
 
   if (settings.clash) {
-    for (const c of getCheckoutClashes(live, now)) {
-      const lastDay = parseLocal(normalizeToDayStr(c.arriving.checkIn));
-      if (!lastDay) continue;
-      for (let i = 0; i <= 2; i++) {
-        for (const h of CLASH_HOURS) {
-          const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, 0, 0, 0);
-          if (at <= now || dayStr(at) > dayStr(lastDay)) continue;
-          out.push({ ...clashAlert(c, at), id: alertId(`clash:${c.roomNo}:${c.staying.id}:${at.getTime()}`), at });
+    // Reminders through the day (CLASH_HOURS) for every room that will be in
+    // "Checkout first" at that hour, for today and the next two days. Every
+    // sync plans again, so a guest checked out drops out of the plan.
+    const seen = new Set<number>();
+    for (let i = 0; i <= 2; i++) {
+      for (const h of CLASH_HOURS) {
+        const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, 0, 0, 0);
+        if (at <= now || at.getTime() > horizon) continue;
+        // One reminder per guest (all their rooms together).
+        const byGuest = new Map<string, CheckoutFirstItem[]>();
+        for (const c of getCheckoutFirst(live, at, policy)) (byGuest.get(c.staying.id) ?? byGuest.set(c.staying.id, []).get(c.staying.id)!).push(c);
+        for (const [guestId, items] of byGuest) {
+          const c: CheckoutFirstItem = { ...items[0], roomNo: items.map((x) => x.roomNo).join(', '), arriving: items.find((x) => x.arriving)?.arriving };
+          // The "checkout time" alert already fires at that exact minute.
+          if (c.overdueDays === 0 && !c.arriving && checkoutDeadline(c.staying, policy)?.getTime() === at.getTime()) continue;
+          const id = alertId(`clash:${guestId}:${at.getTime()}`);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          out.push({ ...clashAlert(c, at, policy), id, at });
         }
       }
     }
@@ -145,18 +175,28 @@ export function planAlerts(bookings: MobileBooking[], now: Date, settings: Alert
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
-/** "Room 207: check out Omkar first" — the next guest is due. */
-export function clashAlert(c: CheckoutClash, now: Date): PlannedAlert {
-  const arriveDay = normalizeToDayStr(c.arriving.checkIn);
-  const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  const when = arriveDay === dayStr(now) ? 'today' : arriveDay === dayStr(tm) ? 'tomorrow' : arriveDay.split('-').reverse().join('-');
-  const time = formatTimeOf(c.arriving.checkIn);
+/** "Room 207: check out Omkar first": past the checkout time/day, or the next guest is due. */
+export function clashAlert(c: CheckoutFirstItem, now: Date, policy: CheckoutPolicy = DEFAULT_CHECKOUT_POLICY): PlannedAlert {
+  const why =
+    c.overdueDays > 0
+      ? ` (${c.overdueDays} day${c.overdueDays === 1 ? '' : 's'} overdue)`
+      : c.pastTime
+        ? ` (checkout time ${checkoutTimeLabel(policy.time)} has passed)`
+        : '';
+  let next = '';
+  if (c.arriving) {
+    const arriveDay = normalizeToDayStr(c.arriving.checkIn);
+    const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const when = arriveDay === dayStr(now) ? 'today' : arriveDay === dayStr(tm) ? 'tomorrow' : arriveDay.split('-').reverse().join('-');
+    const time = formatTimeOf(c.arriving.checkIn);
+    next = ` ${c.arriving.guestName} arrives ${when}${time ? `, ${time}` : ''}.`;
+  }
   return {
     id: alertId(`clash:${c.roomNo}:${c.staying.id}`),
     kind: 'clash',
     at: now,
     title: `Room ${c.roomNo}: check out ${c.staying.guestName} first`,
-    body: `${c.staying.guestName} is not checked out${c.overdueDays > 0 ? ` (${c.overdueDays} day${c.overdueDays === 1 ? '' : 's'} overdue)` : ''}. ${c.arriving.guestName} arrives ${when}${time ? `, ${time}` : ''}.`,
+    body: `${c.staying.guestName} is not checked out${why}.${next}`,
     bookingId: c.staying.id,
   };
 }

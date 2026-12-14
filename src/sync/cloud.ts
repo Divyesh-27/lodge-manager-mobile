@@ -559,6 +559,15 @@ export async function uploadDeskIdPhoto(folder: string, name: string, jpeg: Blob
   return path;
 }
 
+/** Saves the lodge checkout time (app_settings): on/off and "HH:MM". */
+export async function setCheckoutPolicy(enabled: boolean, time: string, device: string): Promise<void> {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('Pick a valid time.');
+  const { error } = await client()
+    .from('app_settings')
+    .upsert({ id: 'default', checkout_time_enabled: enabled, checkout_time: time, updated_at: new Date().toISOString(), device, source: 'mobile' });
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Try again when online.' : error.message);
+}
+
 /** The staff's QR-on-guest-form switch (app_settings). On when not set. */
 export async function getShowQrOnGuestForm(): Promise<boolean> {
   const { data, error } = await client().from('app_settings').select('show_qr_on_guest_form').eq('id', 'default').maybeSingle();

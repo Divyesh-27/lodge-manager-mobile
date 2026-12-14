@@ -43,3 +43,42 @@ describe('guest still in after the checkout day (14 Dec 2026)', () => {
     expect(guestStillIn(['201'], [next], undefined, now)).toBeNull();
   });
 });
+
+import { checkoutTimeLabel, getCheckoutFirst, parseCheckoutTime } from '@/utils/availabilityUtils';
+
+describe('Checkout first with the lodge checkout time (14 Dec 2026)', () => {
+  // Shobha: 201–204, checked in 13-12, one night: due out 14-12.
+  const shobha = bk({ id: 'sh', guestName: 'Shobha', roomNos: ['201', '202', '203', '204'], checkIn: '2026-12-13T15:00', days: 1, isReservation: false });
+  const on = { enabled: true, time: '12:00' };
+
+  it('lists every room after the checkout time on the last day, not before', () => {
+    expect(getCheckoutFirst([shobha], new Date(2026, 11, 14, 11, 59), on)).toEqual([]);
+    const at = getCheckoutFirst([shobha], new Date(2026, 11, 14, 13, 14), on);
+    expect(at.map((c) => c.roomNo)).toEqual(['201', '202', '203', '204']);
+    expect(at.every((c) => c.pastTime && c.overdueDays === 0)).toBe(true);
+  });
+
+  it('always lists a guest past the checkout day, and not when the time rule is off on the day', () => {
+    const off = { enabled: false, time: '12:00' };
+    expect(getCheckoutFirst([shobha], new Date(2026, 11, 14, 22, 0), off)).toEqual([]);
+    const next = getCheckoutFirst([shobha], new Date(2026, 11, 15, 8, 0), off);
+    expect(next).toHaveLength(4);
+    expect(next[0].overdueDays).toBe(1);
+  });
+
+  it('keeps the next-guest rule and does not list reservations or future stays', () => {
+    const arriving = bk({ id: 'n', guestName: 'Raghav', roomNos: ['201'], checkIn: '2026-12-14T16:00', isReservation: true });
+    const list = getCheckoutFirst([shobha, arriving], new Date(2026, 11, 14, 9, 0), on);
+    expect(list.map((c) => c.roomNo)).toEqual(['201']);
+    expect(list[0].arriving?.id).toBe('n');
+    const later = bk({ id: 'l', roomNos: ['205'], checkIn: '2026-12-14T10:00', days: 2, isReservation: false });
+    expect(getCheckoutFirst([later], new Date(2026, 11, 14, 23, 0), on)).toEqual([]);
+  });
+
+  it('reads and shows the time', () => {
+    expect(parseCheckoutTime('11:30')).toEqual([11, 30]);
+    expect(parseCheckoutTime('bad')).toEqual([12, 0]);
+    expect(checkoutTimeLabel('00:15')).toBe('12:15 AM');
+    expect(checkoutTimeLabel('13:05')).toBe('1:05 PM');
+  });
+});

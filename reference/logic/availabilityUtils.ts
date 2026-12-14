@@ -155,6 +155,84 @@ export function getRoomStatusNow(
 }
 
 /**
+ * The lodge's checkout time (14 Dec 2026), set in Admin and shared by every
+ * device through the cloud. `time` is 24-hour "HH:MM".
+ */
+export interface CheckoutPolicy {
+  enabled: boolean;
+  time: string;
+}
+export const DEFAULT_CHECKOUT_POLICY: CheckoutPolicy = { enabled: true, time: '12:00' };
+
+/** "12:00" -> [12, 0]; anything else falls back to noon. */
+export function parseCheckoutTime(time: string | null | undefined): [number, number] {
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec((time ?? '').trim());
+  return m ? [Number(m[1]), Number(m[2])] : [12, 0];
+}
+
+/** "12:00" -> "12:00 PM". */
+export function checkoutTimeLabel(time: string | null | undefined): string {
+  const [h, m] = parseCheckoutTime(time);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** When the checkout time passes on this guest's last day (local), or null when the rule is off. */
+export function checkoutDeadline(b: Pick<Booking, 'checkIn' | 'days'>, policy: CheckoutPolicy): Date | null {
+  if (!policy.enabled) return null;
+  const day = getCheckoutDayStr(b.checkIn, b.days || 1);
+  const p = day.split('-').map(Number);
+  if (p.length !== 3 || p.some((n) => !Number.isFinite(n))) return null;
+  const [h, m] = parseCheckoutTime(policy.time);
+  return new Date(p[0], p[1] - 1, p[2], h, m, 0, 0);
+}
+
+/** One room in the "Checkout first" list. */
+export interface CheckoutFirstItem {
+  roomNo: string;
+  staying: Booking;
+  /** The next guest for this room today or tomorrow, if any. */
+  arriving?: Booking;
+  /** Days past the checkout day (0 on the checkout day itself). */
+  overdueDays: number;
+  /** On the checkout day: the lodge's checkout time has passed. */
+  pastTime: boolean;
+}
+
+/**
+ * Rooms whose guest should be checked out now (14 Dec 2026), for the
+ * Dashboard's "Checkout first" and its notifications. A guest still in is
+ * listed when:
+ * - their checkout day has passed (always), or
+ * - it is their checkout day and the lodge checkout time has passed (when on), or
+ * - the next guest for the room arrives today or tomorrow (getCheckoutClashes).
+ * The room still counts as occupied too. Clears once the guest is checked out.
+ */
+export function getCheckoutFirst(bookings: Booking[], now: Date = new Date(), policy: CheckoutPolicy = DEFAULT_CHECKOUT_POLICY): CheckoutFirstItem[] {
+  const todayStr = normalizeToDayStr(now);
+  const items = new Map<string, CheckoutFirstItem>();
+  for (const c of getCheckoutClashes(bookings, now)) {
+    const deadline = checkoutDeadline(c.staying, policy);
+    items.set(`${c.roomNo}|${c.staying.id}`, { ...c, pastTime: !!deadline && now >= deadline });
+  }
+  for (const b of bookings) {
+    if (b.isReservation) continue;
+    const outDay = getCheckoutDayStr(b.checkIn, b.days || 1);
+    if (!outDay || outDay > todayStr) continue;
+    const deadline = checkoutDeadline(b, policy);
+    const pastTime = !!deadline && now >= deadline;
+    if (outDay === todayStr && !pastTime) continue;
+    const overdueDays = Math.max(0, Math.round((Date.parse(todayStr) - Date.parse(outDay)) / 86_400_000));
+    for (const roomNo of b.roomNos) {
+      const key = `${roomNo}|${b.id}`;
+      if (!items.has(key)) items.set(key, { roomNo, staying: b, overdueDays, pastTime });
+    }
+  }
+  return [...items.values()].sort(
+    (a, b) => b.overdueDays - a.overdueDays || Number(!!b.arriving) - Number(!!a.arriving) || a.roomNo.localeCompare(b.roomNo, undefined, { numeric: true })
+  );
+}
+
+/**
  * The guest still in one of these rooms (checked in, not yet checked out),
  * or null. A new check-in can't go into the room until they leave; a
  * reservation can (14 Dec 2026). `excludeId` is the booking being checked in.

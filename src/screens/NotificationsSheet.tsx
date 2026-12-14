@@ -7,8 +7,8 @@ import type { AlertSettings } from '@/notify/plan';
 
 const ITEMS: { key: keyof AlertSettings; label: string; hint: string }[] = [
   { key: 'arrival', label: 'Guest arriving', hint: 'An hour before a reservation checks in' },
-  { key: 'checkout', label: 'Checkout due', hint: 'When a staying guest is due out' },
-  { key: 'clash', label: 'Checkout first', hint: 'Guest not checked out and the next guest arrives today or tomorrow; repeats until done' },
+  { key: 'checkout', label: 'Checkout due', hint: 'At the checkout time (Admin) on a guest\'s last day' },
+  { key: 'clash', label: 'Checkout first', hint: 'Guest still in after the checkout time (Admin), past their checkout day, or the next guest is due; repeats at 9, 12, 3, 6 and 9 until checked out' },
   { key: 'summary', label: 'Morning summary', hint: "8 AM: today's arrivals and checkouts" },
   { key: 'newBooking', label: 'New booking from another device', hint: 'Shown when the app has been opened recently' },
   { key: 'request', label: 'Booking request filled', hint: 'A guest sent their details and room needs by the Reserve link' },
