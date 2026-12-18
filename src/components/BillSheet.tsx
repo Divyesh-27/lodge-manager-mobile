@@ -29,6 +29,7 @@ export function BillSheet({ bill, title = 'Bill', onClose }: { bill: BillDoc | n
           </div>
           <PdfActions
             job={billJob(bill)}
+            printKind="bill"
             onBusyChange={setBusy}
             to={{ name: bill.booking.guestName, mobile: bill.booking.mobile, message: guestMessage('bill', bill.booking.guestName, hotelName) }}
           />

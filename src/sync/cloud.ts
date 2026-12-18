@@ -506,6 +506,66 @@ export function watchBookingRequests(onRow: (row: import('@/data/bookingRequest'
   return () => void sb.removeChannel(channel);
 }
 
+// ---------- print at the lodge PC (18 Dec 2026) ----------
+
+export type PrintKind = 'bill' | 'advance' | 'salary_slip' | 'other';
+export type PrintJobStatus = 'waiting' | 'printing' | 'printed' | 'failed' | 'cancelled';
+export interface PrintJobState {
+  status: PrintJobStatus;
+  error: string | null;
+  printer: string | null;
+}
+
+/**
+ * Sends a PDF to the lodge PC's printer: uploads it to the private
+ * shared-docs folder and adds a print_jobs row. Returns the job id.
+ */
+export async function sendPrintJob(input: { kind: PrintKind; title: string; fileName: string; pdf: ArrayBuffer; from: string; device: string }): Promise<string> {
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const path = `${month}/${crypto.randomUUID()}/${input.fileName.replace(/[^\w.-]+/g, '_')}`;
+  const up = await client()
+    .storage.from(SHARED_DOCS_BUCKET)
+    .upload(path, new Blob([input.pdf], { type: 'application/pdf' }), { contentType: 'application/pdf', upsert: false });
+  if (up.error) throw new Error(/fetch|network/i.test(up.error.message) ? 'No internet. Nothing was sent to the lodge.' : up.error.message);
+  const { data, error } = await client()
+    .from('print_jobs')
+    .insert({ kind: input.kind, title: input.title, pdf_path: path, requested_by: input.from, device: input.device })
+    .select('id')
+    .single();
+  if (error || !data) {
+    void client().storage.from(SHARED_DOCS_BUCKET).remove([path]);
+    throw new Error(error?.message ?? 'The print request was not saved.');
+  }
+  return (data as { id: string }).id;
+}
+
+/** Follows one print job until it is printed or failed (live, with a 5-second check as a backup). */
+export function watchPrintJob(id: string, onState: (s: PrintJobState) => void): () => void {
+  if (!supabase) return () => undefined;
+  const sb = supabase;
+  let done = false;
+  const emit = (row: { status: PrintJobStatus; error: string | null; printer: string | null }) => {
+    if (done) return;
+    onState({ status: row.status, error: row.error, printer: row.printer });
+    if (row.status === 'printed' || row.status === 'failed' || row.status === 'cancelled') stop();
+  };
+  const channel = sb
+    .channel(`print-job-${id.slice(0, 8)}-${Math.random().toString(36).slice(2, 6)}`)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'print_jobs', filter: `id=eq.${id}` }, (p) => emit(p.new as never))
+    .subscribe();
+  const poll = setInterval(async () => {
+    const { data } = await sb.from('print_jobs').select('status, error, printer').eq('id', id).maybeSingle();
+    if (data) emit(data as never);
+  }, 5000);
+  function stop() {
+    done = true;
+    clearInterval(poll);
+    void sb.removeChannel(channel);
+  }
+  return stop;
+}
+
 /**
  * Links ID photos to a booking for the lodge PC to keep (14 Dec 2026): a
  * guest_forms row marked 'applied' with source 'request' (photos the guest

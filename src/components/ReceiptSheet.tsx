@@ -53,6 +53,7 @@ export function ReceiptSheet({
           </div>
           <PdfActions
             job={receiptJob(receipt)}
+            printKind="advance"
             onBusyChange={setBusy}
             to={{ name: receipt.guestName, mobile: receipt.mobile, message: guestMessage('receipt', receipt.guestName, settings?.hotel_name ?? '') }}
           />

@@ -64,6 +64,14 @@ export const billJob = (bill: BillDoc): PdfJob => ({
   render: (a) => renderBillPdf(bill, a),
 });
 
+/** Sends the PDF to the lodge PC's printer (18 Dec 2026). Returns the print job id to follow. */
+export async function printAtLodge(job: PdfJob, kind: import('@/sync/cloud').PrintKind): Promise<string> {
+  const { sendPrintJob } = await import('@/sync/cloud');
+  const { getLocalDb } = await import('@/db');
+  const { fileName, buf } = await makePdf(job);
+  return sendPrintJob({ kind, title: job.title, fileName, pdf: buf, from: 'Phone', device: (await getLocalDb()).deviceId });
+}
+
 async function makePdf(job: PdfJob) {
   return { fileName: job.fileName, buf: await job.render(await loadAssets()) };
 }
