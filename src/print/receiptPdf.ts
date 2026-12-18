@@ -42,6 +42,17 @@ export async function renderAdvanceReceiptPdf(r: AdvanceReceipt, assets: PdfAsse
   left.forEach(([l, v], i) => labelled(pdf, l, v, MARGIN, y + i * lineH, 'left'));
   right.forEach(([l, v], i) => labelled(pdf, l, v, PAGE_W - MARGIN, y + i * lineH, 'right'));
   y += Math.max(left.length, right.length) * lineH + 4;
+  if (r.roomDetails) {
+    const doc = pdf.doc;
+    doc.setFont('Inter', 'bold');
+    doc.setFontSize(10);
+    const lw = doc.getTextWidth('Room details: ');
+    doc.text('Room details: ', MARGIN, y);
+    doc.setFont('Inter', 'normal');
+    const lines = doc.splitTextToSize(r.roomDetails, CONTENT_W - lw) as string[];
+    lines.forEach((ln, i) => doc.text(ln, MARGIN + lw, y + i * 10 * PT * 1.5));
+    y += lines.length * 10 * PT * 1.5 + 4;
+  }
 
   // ---- Amount table ----
   const boxTop = y;

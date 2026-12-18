@@ -1,3 +1,5 @@
+import { roomsWithDetails } from '@/utils/roomLabel';
+import { useData } from '@/data/store';
 import { personsForBill } from '@/data/people';
 import { getBookingRoomTotal } from '@/utils/rateModeUtils';
 import type { AdvancePayment, BookingRateSnapshot, InvoiceSettings } from '@/types';
@@ -51,6 +53,8 @@ export interface AdvanceReceipt {
   guestName: string;
   mobile: string;
   roomNos: string;
+  /** "201 (1st floor, AC, Double Bed)"; empty when no room has details. */
+  roomDetails?: string;
   persons: string;
   date: string;
   checkIn: string;
@@ -98,6 +102,10 @@ export function buildAdvanceReceipt(
     guestName: booking.guestName,
     mobile: booking.mobile,
     roomNos: booking.roomNos.join(', '),
+    roomDetails: (() => {
+      const d = roomsWithDetails(booking.roomNos, useData.getState().rooms ?? []);
+      return d === booking.roomNos.join(', ') ? '' : d;
+    })(),
     persons: personsForBill(booking),
     date: formatDateTime(payment.date),
     checkIn: formatDateTime(booking.checkIn),

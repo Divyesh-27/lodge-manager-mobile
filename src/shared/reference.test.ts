@@ -16,6 +16,7 @@ describe('src/shared is an unchanged copy of reference/logic', () => {
       'gstUtils.ts',
       'rateModeUtils.ts',
       'roomDayStatus.ts',
+      'roomLabel.ts',
       'salaryCycleUtils.ts',
       'types.ts',
     ]);

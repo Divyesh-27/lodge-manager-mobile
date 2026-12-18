@@ -1,3 +1,5 @@
+import { roomsWithDetails } from '@/utils/roomLabel';
+import { useData } from '@/data/store';
 import { personsForBill } from '@/data/people';
 import type { Booking, HistoryRecord } from '@/types';
 import type { BillOptions, BillTotals } from '@/billing/bill';
@@ -89,6 +91,18 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
   ];
   rightRows.forEach(([l, v], i) => labelled(pdf, l, v, right, y + i * lineH, 'right'));
   y = Math.max(ly, y + rightRows.length * lineH) + 4;
+
+  // Room details (floor, type, beds) always on the bill (18 Dec 2026).
+  const details = roomsWithDetails(b.roomNos, useData.getState().rooms);
+  if (details !== b.roomNos.join(', ')) {
+    font(10, true);
+    const lw = doc.getTextWidth('Room details: ');
+    doc.text('Room details: ', MARGIN, y);
+    font(10);
+    const lines = doc.splitTextToSize(details, CONTENT_W - lw) as string[];
+    lines.forEach((ln, i) => doc.text(ln, MARGIN + lw, y + i * 10 * PT * 1.5));
+    y += lines.length * 10 * PT * 1.5 + 4;
+  }
 
   // ---- Charges table ----
   doc.setLineWidth(0.7);
