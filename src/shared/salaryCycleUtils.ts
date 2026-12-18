@@ -329,7 +329,9 @@ export function generateEmployeeCycles(
     const cycleId = `${employee.id}_cycle_${k}`;
 
     // Find if a payment exists for this cycle
+    // An undone (Reversed) payment no longer pays the month: it is due or running again.
     const matchedPayment = activePayments.find(p => {
+      if (p.status === 'Reversed') return false;
       // Check exact cycleStart/cycleEnd match or legacy month match
       if (p.cycleStart && p.cycleEnd) {
         return p.cycleStart === startDate && p.cycleEnd === endDate;
@@ -432,9 +434,10 @@ function generateAnchoredCycles(
       }
       isTransition = clipped || !isJoiningDayBoundary(joiningDate, startDate);
       // Reversed or legacy (month-only) payments, matched by their stored data
-      payment = activePayments.find(p =>
+      // An undone (Reversed) payment no longer pays the month: it is due or running again.
+      payment = activePayments.find(p => p.status !== 'Reversed' && (
         (p.cycleStart && p.cycleEnd) ? (p.cycleStart === startDate && p.cycleEnd === endDate) : p.month === startDate.slice(0, 7)
-      ) || null;
+      )) || null;
     }
 
     const cycleDays = diffDaysInclusive(startDate, endDate);

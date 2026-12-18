@@ -8,9 +8,9 @@ import type { Employee, SalaryPayment } from '@/types';
 import { sendOutbox } from '@/sync/sender';
 import { FakeCloud } from '@/sync/testFakeCloud';
 import { loadTable } from './cache';
-import type { AttendanceRow, BorrowRow, SalaryAdvanceRow } from './cloudRows';
+import type { AttendanceRow, BorrowRow, EmployeeRow, SalaryAdjustmentRow, SalaryAdvanceRow } from './cloudRows';
 import { attendanceFromRow } from './staffMappers';
-import { addBorrow, addSalaryAdvance, markAllPresent, markAttendance, StaffWriteError } from './staffWrites';
+import { addBorrow, addSalaryAdvance, changeSalaryStart, markAllPresent, markAttendance, StaffWriteError } from './staffWrites';
 import { useData } from './store';
 import { setWriteContext } from './writeCore';
 
@@ -109,7 +109,7 @@ describe('markAttendance', () => {
     expect(row.date).toBe('2026-09-15');
   });
 
-  it('refuses a day inside a cycle that has already been paid, and says to use the desktop', async () => {
+  it('a day inside a paid month (paid in advance) is saved, with the PC’s adjustment for the money', async () => {
     const payment: SalaryPayment = {
       id: 'pay-1',
       employeeId: employee.id,
@@ -120,6 +120,7 @@ describe('markAttendance', () => {
       advance_deducted: 0,
       borrow_deducted: 0,
       net_paid: 12000,
+      salaryUsed: 12000,
       paid_on: '2026-11-10',
       status: 'Paid',
       created_at: '',
@@ -127,8 +128,34 @@ describe('markAttendance', () => {
     };
     useData.setState({ salaryPayments: [payment] });
 
-    await expect(markAttendance(employee.id, '2026-10-20', 'Absent', NOW)).rejects.toThrow(/already been paid/);
-    await expect(markAttendance(employee.id, '2026-11-12', 'Absent', NOW)).resolves.toBeUndefined();
+    // Absent inside the paid month: saved, and one day's pay (12000 / 30) becomes an open cut.
+    await markAttendance(employee.id, '2026-10-20', 'Absent', NOW);
+    let adj = await loadTable<SalaryAdjustmentRow>(db, 'salary_adjustments');
+    expect(adj).toHaveLength(1);
+    expect(adj[0]).toMatchObject({
+      employee_id: 'emp-1',
+      cycle_id: 'emp-1_cycle_9',
+      amount: -400,
+      type: 'auto_attendance_change',
+      status: 'Open',
+      reason: 'Changed after payout: 20-10-2026 (Unmarked -> Absent)',
+      source: 'mobile',
+    });
+    expect((await loadTable<AttendanceRow>(db, 'attendance'))[0]).toMatchObject({ date: '2026-10-20', status: 'Absent' });
+
+    // Changing it back to Present gives the day back (+400).
+    await refreshStore();
+    await markAttendance(employee.id, '2026-10-20', 'Present', NOW);
+    adj = await loadTable<SalaryAdjustmentRow>(db, 'salary_adjustments');
+    expect(adj.map((a) => a.amount).sort()).toEqual([-400, 400]);
+
+    // Present on an unmarked paid day changes no money: no adjustment.
+    await markAttendance(employee.id, '2026-10-21', 'Present', NOW);
+    expect(await loadTable(db, 'salary_adjustments')).toHaveLength(2);
+
+    // Outside the paid month: no adjustment.
+    await markAttendance(employee.id, '2026-11-12', 'Absent', NOW);
+    expect(await loadTable(db, 'salary_adjustments')).toHaveLength(2);
   });
 
   it('refuses everything while staff is not synced', async () => {
@@ -269,5 +296,24 @@ describe('sending staff entries to the cloud', () => {
     expect(await sendOutbox(db, DEVICE, cloud.deps())).toMatchObject({ failed: 1, sent: 0, conflicts: 0 });
     expect(await sendOutbox(db, DEVICE, cloud.deps(() => Date.now() + 60_000))).toMatchObject({ sent: 1 });
     expect(cloud.rows('salary_advances')).toHaveLength(1);
+  });
+});
+
+describe('changeSalaryStart', () => {
+  const U = '7d0c7f8e-1b2a-4c3d-9e8f-0a1b2c3d4e5f';
+  const emp = { ...employee, id: U };
+  beforeEach(() => useData.setState({ employees: [emp] }));
+
+  it('moves the salary start day and queues the employee row', async () => {
+    await changeSalaryStart(U, '2026-01-01', NOW);
+    const [row] = await loadTable<EmployeeRow>(db, 'employees');
+    expect(row).toMatchObject({ id: U, joining_date: '2026-01-01', source: 'mobile', device: DEVICE });
+  });
+
+  it('after a payout, refuses a start day that would leave records before it (PC rule)', async () => {
+    const payment = { id: 'p1', employeeId: U, month: '2026-01', cycleStart: '2026-01-10', cycleEnd: '2026-02-09', gross: 12000, advance_deducted: 0, borrow_deducted: 0, net_paid: 12000, paid_on: '2026-02-10', status: 'Paid', created_at: '', updated_at: '' } as SalaryPayment;
+    useData.setState({ salaryPayments: [payment], attendance: [{ id: 'a1', employeeId: U, date: '2026-01-12', status: 'Present', created_at: '', updated_at: '' }] });
+    await expect(changeSalaryStart(U, '2026-01-15', NOW)).rejects.toThrow(/before 15-01-2026/);
+    await expect(changeSalaryStart(U, '2026-01-05', NOW)).resolves.toBeUndefined();
   });
 });

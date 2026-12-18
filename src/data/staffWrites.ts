@@ -1,9 +1,10 @@
-import type { AttendanceRecord, BorrowRecord, Employee, SalaryAdvance } from '@/types';
+import type { AttendanceRecord, BorrowRecord, Employee, SalaryAdjustment, SalaryAdvance } from '@/types';
 import { removeRow } from './cache';
 import type { CloudTable, EmployeeRow, SalaryAdjustmentRow } from './cloudRows';
 import { adjustmentToRow, employeeToRow, paymentToRow } from './staffMappers';
 import { payableCycle, payoutRecords, planPayout, type PayoutChoice } from './staffPayout';
-import { generateEmployeeCycles, type AttendanceMark } from '@/utils/salaryCycleUtils';
+import { reversePayment } from '@/utils/salaryReverse';
+import { attendanceWeight, findRecordBeforeDate, formatDDMMYYYY, generateEmployeeCycles, PAY_BASIS_DAYS, type AttendanceMark } from '@/utils/salaryCycleUtils';
 import { toLocalDateString } from '@/utils/dateUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 import type { AttendanceRow, BorrowRow, SalaryAdvanceRow } from './cloudRows';
@@ -14,12 +15,11 @@ import { cachedRow, commitRow, republish, writeContext } from './writeCore';
 /**
  * Attendance, advances and borrows from the phone. Local first, then queued.
  *
- * Two rules the desktop applies that the phone deliberately will NOT copy:
- * marking attendance inside an already paid cycle, and backdating an advance
- * into one, both make the desktop create a SalaryAdjustment (an
- * auto_attendance_change or a late_advance). Rather than write a second copy
- * of that money rule, the phone refuses those two cases and says to use the
- * desktop. Everything else is the same rule, from src/shared.
+ * Marking a day inside an already paid month (paid in advance) is allowed, as
+ * on the desktop: the money difference becomes an auto_attendance_change
+ * adjustment (copied from the desktop's markAttendance). Backdating an
+ * advance into a paid month is still refused (the desktop's late_advance
+ * rule is not copied). Everything else is the same rule, from src/shared.
  */
 
 export const ATTENDANCE_ENTITY = 'attendance';
@@ -60,15 +60,37 @@ export async function markAttendance(employeeId: string, date: string, status: A
   if (date < emp.joiningDate) throw new StaffWriteError(`${emp.name} joined on ${formatDayLabel(emp.joiningDate)}, so ${formatDayLabel(date)} cannot be marked.`);
   if (date > today) throw new StaffWriteError('A future day cannot be marked.');
 
-  const paid = paidCycleOn(emp, date, salaryPayments, attendance, today);
-  if (paid) {
-    throw new StaffWriteError(
-      `${formatDayLabel(date)} is in a cycle that has already been paid (${formatDayLabel(paid.startDate)} to ${formatDayLabel(paid.endDate)}). Change it on the desktop, which adjusts the paid slip.`,
-    );
-  }
-
   const c = await writeContext();
   const existing = attendance.find((a) => a.employeeId === employeeId && a.date === date && !a.deleted_at);
+
+  // A day inside an already paid month (paid in advance, for example): as the PC does,
+  // the mark is saved and the money difference becomes an open adjustment that the
+  // next payout settles. Absent = 1 day, Half day = 0.5, of salaryUsed / 30.
+  const paid = paidCycleOn(emp, date, salaryPayments, attendance, today);
+  if (paid?.payment) {
+    const oldStatus = existing?.status ?? null;
+    const oldWeight = attendanceWeight(oldStatus);
+    const newWeight = attendanceWeight(status);
+    if (oldWeight !== newWeight) {
+      const salaryUsed = paid.payment.salaryUsed || emp.monthlySalary;
+      const perDayPaise = Math.round((salaryUsed * 100) / PAY_BASIS_DAYS);
+      const amount = Math.round(perDayPaise * (oldWeight - newWeight)) / 100;
+      const iso = now.toISOString();
+      const adj: SalaryAdjustment = {
+        id: crypto.randomUUID(),
+        employeeId,
+        cycleId: paid.id,
+        amount,
+        reason: `Changed after payout: ${formatDDMMYYYY(date)} (${oldStatus || 'Unmarked'} -> ${status || 'Unmarked'})`,
+        type: 'auto_attendance_change',
+        status: 'Open',
+        created_at: iso,
+        updated_at: iso,
+        deleted_at: null,
+      };
+      await commitRow(c, { table: 'salary_adjustments', entity: ADJUSTMENT_ENTITY, row: adjustmentToRow(adj, { deviceId: c.deviceId, now: iso, version: 1 }), op: 'insert' });
+    }
+  }
 
   if (status === null) {
     if (!existing) return; // nothing to unmark
@@ -183,6 +205,31 @@ export const STAFF_ENTITIES = [ATTENDANCE_ENTITY, ADVANCE_ENTITY, BORROW_ENTITY,
 
 // ---------- staff screen (18 Dec 2026): add / edit / working-left / pay / delete ----------
 
+/**
+ * The day each salary month starts (the joining date), as the PC's
+ * changeJoiningDate: after a payout, no attendance, advance or borrow may be
+ * left before the new date. Paid slips are never changed; the next month is
+ * worked out from the new day.
+ */
+export async function changeSalaryStart(employeeId: string, newDate: string, now: Date = new Date()): Promise<void> {
+  const { employees, attendance, salaryAdvances, borrows, salaryPayments } = staffData();
+  const emp = employeeOf(employeeId, employees);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) throw new StaffWriteError('Choose a valid date.');
+  if (newDate === emp.joiningDate) return;
+  const paid = salaryPayments.some((p) => p.employeeId === emp.id && p.status === 'Paid' && !p.deleted_at);
+  if (paid) {
+    const before = findRecordBeforeDate(emp.id, newDate, attendance, salaryAdvances, borrows);
+    if (before) {
+      throw new StaffWriteError(`${before.label} is before ${formatDDMMYYYY(newDate)}. Choose a day on or before ${formatDDMMYYYY(before.date)}.`);
+    }
+  }
+  const c = await writeContext();
+  const row = await cachedRow<EmployeeRow>(c, 'employees', emp.id);
+  const iso = now.toISOString();
+  const next: Employee = { ...emp, joiningDate: newDate, updated_at: iso };
+  await commitRow(c, { table: 'employees', entity: EMPLOYEE_ENTITY, row: employeeToRow(next, { deviceId: c.deviceId, now: iso, version: row?.version ?? 1 }), op: 'update' });
+}
+
 /** Working / Left. Left keeps every record; the last day is today. */
 export async function setEmployeeWorking(employeeId: string, working: boolean, now: Date = new Date()): Promise<void> {
   const { employees } = staffData();
@@ -245,6 +292,41 @@ export async function paySalary(employeeId: string, choice: PayoutChoice, online
     await commitRow(c, { table: 'salary_advances', entity: ADVANCE_ENTITY, row: advanceToRow(rec.newDebt, { deviceId: c.deviceId, now: iso, version: 1 }), op: 'insert' });
   }
   return { slipNumber: rec.payment.slipNumber ?? '', paymentId: rec.payment.id, net: rec.payment.net_paid };
+}
+
+/**
+ * Undoes a salary payment (the latest paid month), with the same shared rule
+ * the PC uses (src/shared/salaryReverse.ts). Needs the internet, so the PC
+ * gets every change together.
+ */
+export async function undoSalaryPayment(paymentId: string, reason: string, now: Date = new Date(), online: boolean = typeof navigator === 'undefined' ? true : navigator.onLine): Promise<void> {
+  if (!online) throw new StaffWriteError('No internet. Undoing a payment needs the internet so the PC gets it straight away.');
+  const { employees, attendance, salaryAdvances, borrows, salaryPayments } = staffData();
+  const { salaryAdjustments } = useData.getState();
+  const payment = salaryPayments.find((p) => p.id === paymentId);
+  if (!payment) throw new StaffWriteError('Payment not found.');
+  const emp = employeeOf(payment.employeeId, employees);
+  const iso = now.toISOString();
+  const res = reversePayment({
+    employee: emp,
+    paymentId,
+    reason,
+    payments: salaryPayments,
+    advances: salaryAdvances,
+    borrows,
+    adjustments: salaryAdjustments,
+    attendance,
+    today: toLocalDateString(now),
+    now: iso,
+  });
+  if ('error' in res) throw new StaffWriteError(res.error);
+
+  const c = await writeContext();
+  const meta = async (table: CloudTable, id: string) => ({ deviceId: c.deviceId, now: iso, version: (await cachedRow<{ version?: number }>(c, table, id))?.version ?? 1 });
+  await commitRow(c, { table: 'salary_payments', entity: PAYMENT_ENTITY, row: paymentToRow(res.payment, await meta('salary_payments', paymentId)), op: 'update' });
+  for (const a of res.advances) await commitRow(c, { table: 'salary_advances', entity: ADVANCE_ENTITY, row: advanceToRow(a, await meta('salary_advances', a.id)), op: 'update' });
+  for (const b of res.borrows) await commitRow(c, { table: 'borrows', entity: BORROW_ENTITY, row: borrowToRow(b, await meta('borrows', b.id)), op: 'update' });
+  for (const a of res.adjustments) await commitRow(c, { table: 'salary_adjustments', entity: ADJUSTMENT_ENTITY, row: adjustmentToRow(a, await meta('salary_adjustments', a.id)), op: 'update' });
 }
 
 /** Deletes a staff member and everything about them, in the cloud and on this phone. Needs the internet. */

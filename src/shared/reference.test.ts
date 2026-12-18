@@ -18,6 +18,7 @@ describe('src/shared is an unchanged copy of reference/logic', () => {
       'roomDayStatus.ts',
       'roomLabel.ts',
       'salaryCycleUtils.ts',
+      'salaryReverse.ts',
       'types.ts',
     ]);
   });

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, IndianRupee, Phone, Plus, Printer, Trash2, UserCog, Wallet } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, IndianRupee, Phone, Plus, Printer, Trash2, Undo2, UserCog, Wallet } from 'lucide-react';
 import { DateField } from '@/components/DateTimeField';
 import { NumberField, TextField } from '@/components/fields';
 import { PdfActions } from '@/components/PdfActions';
 import { ScreenHeader } from '@/components/Placeholder';
 import { Button, Empty, Sheet } from '@/components/ui';
-import { addSalaryAdvance, deleteEmployeeEverything, markAttendance, paySalary, removeSalaryAdvance, setEmployeeWorking } from '@/data/staffWrites';
+import { addSalaryAdvance, changeSalaryStart, deleteEmployeeEverything, markAttendance, paySalary, removeSalaryAdvance, setEmployeeWorking, undoSalaryPayment } from '@/data/staffWrites';
 import { cyclesOf, payableCycle, planPayout, shortSlipFromPayment, shortSlipFromPlan, type ShortSlip } from '@/data/staffPayout';
 import { useData } from '@/data/store';
 import { useBackHandler } from '@/lib/backStack';
@@ -14,7 +14,7 @@ import { useToday } from '@/lib/useToday';
 import { salarySlipJob } from '@/print/deliver';
 import type { Employee, SalaryAdvance } from '@/types';
 import { addMonths, formatDayLabel } from '@/utils/roomDayStatus';
-import { formatShiftLabel, type AttendanceMark, type SalaryCycle } from '@/utils/salaryCycleUtils';
+import { describeJoiningDateChange, formatShiftLabel, type AttendanceMark, type SalaryCycle } from '@/utils/salaryCycleUtils';
 import { EmployeeSheet } from './EmployeeForm';
 import { MARKS, markInfo } from './marks';
 import type { StaffInput } from './summary';
@@ -26,6 +26,17 @@ const TABS: { v: Tab; label: string; icon: typeof CalendarDays }[] = [
   { v: 'salary', label: 'Salary', icon: IndianRupee },
   { v: 'details', label: 'Details', icon: UserCog },
 ];
+
+/** "23rd" for 2026-10-23. */
+export const dayOrdinal = (date: string) => {
+  const d = Number(date.slice(8, 10));
+  const suf = d % 100 >= 11 && d % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][d % 10] ?? 'th';
+  return `${d}${suf}`;
+};
+const monthSpan = (start: string) => {
+  const d = Number(start.slice(8, 10));
+  return d === 1 ? 'the 1st to the end of the month' : `the ${dayOrdinal(start)} to the ${dayOrdinal(`2000-01-${String(d - 1).padStart(2, '0')}`)}`;
+};
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -396,6 +407,7 @@ function Salary({ e, role }: { e: Employee; role: string }) {
   const plan = paid ? null : planPayout(e, cycle, data, today);
   const s: ShortSlip = paid ? shortSlipFromPayment(paid, e, role, formatDayLabel) : shortSlipFromPlan(plan!, role, formatDayLabel);
   const canPay = !paid && cycle.status === 'Due' && firstDue?.id === cycle.id;
+  const lastPaidId = [...cycles].reverse().find((c) => c.status === 'Paid' && c.payment)?.payment?.id ?? null;
 
   const pay = async () => {
     setBusy(true);
@@ -422,6 +434,7 @@ function Salary({ e, role }: { e: Employee; role: string }) {
 
   return (
     <>
+      <p className="px-1 text-sm text-muted-foreground">Salary month: {monthSpan(e.joiningDate)}. Change it in Details.</p>
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
         {cycles.map((c, i) => (
           <button
@@ -486,7 +499,8 @@ function Salary({ e, role }: { e: Employee; role: string }) {
         </div>
       )}
       {!paid && cycle.status === 'Due' && !canPay && <p className="px-1 text-sm text-muted-foreground">Pay the older month first. Salary months are paid in order.</p>}
-      {paid && <p className="px-1 text-sm text-muted-foreground">To undo a payment, use the PC.</p>}
+      {paid && lastPaidId === paid.id && <UndoPayment paymentId={paid.id} amount={paid.net_paid} name={e.name} />}
+      {paid && lastPaidId !== paid.id && <p className="px-1 text-sm text-muted-foreground">To undo this month, undo the later month first.</p>}
       {done && <div className="rounded-lg border border-status-available/40 bg-status-available/10 px-4 py-3 text-sm font-semibold">{done}</div>}
       <ErrorLine error={error} />
 
@@ -497,11 +511,56 @@ function Salary({ e, role }: { e: Employee; role: string }) {
   );
 }
 
+/** Undo the latest payment (marked paid by mistake). The month becomes to-pay or running again. */
+function UndoPayment({ paymentId, amount, name }: { paymentId: string; amount: number; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const undo = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await undoSalaryPayment(paymentId, reason);
+      setOpen(false);
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <Button variant="outline" className="min-h-[56px] w-full !text-destructive" onClick={() => setOpen(true)}>
+        <Undo2 size={20} aria-hidden /> Undo this payment
+      </Button>
+    );
+  return (
+    <div className="animate-in fade-in space-y-3 rounded-xl border bg-card p-4">
+      <p className="text-base font-semibold">Undo the payment of {formatRupees(amount)} to {name}?</p>
+      <p className="text-sm text-muted-foreground">
+        The month will show as not paid. Advances and absences in it are worked out again when you pay. Corrections added after this payment are cancelled so nothing is cut twice.
+      </p>
+      <TextField label="Why?" value={reason} onChange={setReason} placeholder="Marked paid by mistake" />
+      <ErrorLine error={error} />
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        <Button variant="danger" disabled={busy || !reason.trim()} onClick={() => void undo()}>
+          {busy ? 'Undoing…' : 'Undo payment'}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // ---------- Details ----------
 
 function Details({ e, role, shift, onDeleted }: { e: Employee; role: string; shift?: { name: string; startTime?: string | null; endTime?: string | null }; onDeleted: () => void }) {
   const { staffRoles, shifts } = useData();
   const [editing, setEditing] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const working = e.status !== 'inactive';
@@ -537,12 +596,18 @@ function Details({ e, role, shift, onDeleted }: { e: Employee; role: string; shi
         {row('Shift', formatShiftLabel(shift ? { name: shift.name, startTime: shift.startTime ?? undefined, endTime: shift.endTime ?? undefined } : null))}
         {row('Phone', e.phone || '-')}
         {row('Monthly salary', formatRupees(e.monthlySalary))}
-        {row('Joined', formatDayLabel(e.joiningDate))}
+        {row('Salary month', monthSpan(e.joiningDate))}
+        {row('Starts from', formatDayLabel(e.joiningDate))}
         {!working && e.lastWorkingDate ? row('Last day', formatDayLabel(e.lastWorkingDate)) : null}
       </div>
-      <Button variant="outline" className="min-h-[56px] w-full" onClick={() => setEditing(true)}>
-        <UserCog size={20} aria-hidden /> Edit details
-      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" className="min-h-[56px]" onClick={() => setEditing(true)}>
+          <UserCog size={20} aria-hidden /> Edit details
+        </Button>
+        <Button variant="outline" className="min-h-[56px]" onClick={() => setStarting(true)}>
+          <CalendarDays size={20} aria-hidden /> Salary start day
+        </Button>
+      </div>
 
       <p className="px-1 pt-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">Status</p>
       <div className="grid grid-cols-2 gap-2">
@@ -571,6 +636,51 @@ function Details({ e, role, shift, onDeleted }: { e: Employee; role: string; shi
       <ErrorLine error={error} />
 
       {editing && <EmployeeSheet employee={e} roles={staffRoles} shifts={shifts} onClose={() => setEditing(false)} />}
+      {starting && <SalaryStartSheet e={e} onClose={() => setStarting(false)} />}
     </>
+  );
+}
+
+/** Pick the day each salary month starts. Shows what changes before saving, as the PC does. */
+function SalaryStartSheet({ e, onClose }: { e: Employee; onClose: () => void }) {
+  const today = useToday();
+  const { attendance, salaryAdvances, salaryAdjustments, salaryPayments } = useData();
+  const [date, setDate] = useState(e.joiningDate);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = date !== e.joiningDate;
+  const openAdj = salaryAdjustments.filter((a) => a.employeeId === e.id && a.status === 'Open' && !a.deleted_at).reduce((s, a) => s + Number(a.amount || 0), 0);
+  const effect = changed ? describeJoiningDateChange(e, date, salaryPayments, attendance, salaryAdvances, openAdj, today)?.text ?? '' : '';
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await changeSalaryStart(e.id, date);
+      onClose();
+    } catch (err) {
+      setError(errText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet open onClose={onClose} title="Salary start day">
+      <div className="space-y-3">
+        <p className="text-base">
+          Each salary month of {e.name} runs from {monthSpan(date)}.
+        </p>
+        <DateField label="Salary starts from" value={date} onChange={(v) => setDate(v || date)} />
+        {effect && <p className="whitespace-pre-line rounded-lg bg-secondary px-3 py-2 text-sm">{effect}</p>}
+        <ErrorLine error={error} />
+        <Confirm
+          label={busy ? 'Saving…' : 'Save start day'}
+          disabled={!changed || busy}
+          question={`Salary of ${e.name} will start on the ${dayOrdinal(date)} of each month. Paid slips stay as they are. Save?`}
+          yes="Save"
+          onYes={() => void save()}
+        />
+      </div>
+    </Sheet>
   );
 }
