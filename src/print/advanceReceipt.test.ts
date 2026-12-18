@@ -42,10 +42,10 @@ describe('buildAdvanceReceipt', () => {
     expect(r.checkIn).toBe('20-11-2026, 12:00 PM');
   });
 
-  it('shows the GSTIN only when GST is on, the advance toggle is on, and a number is set', () => {
+  it('always shows the GSTIN when a number is set (18 Dec 2026)', () => {
     expect(buildAdvanceReceipt(booking(), 'ADV-20261113-M-7-1', snapshot, settings).gstin).toBe('27ABCDE1234F1Z5');
-    expect(buildAdvanceReceipt(booking(), 'ADV-20261113-M-7-1', snapshot, { ...settings, gst_enabled: false }).gstin).toBeNull();
-    expect(buildAdvanceReceipt(booking(), 'ADV-20261113-M-7-1', snapshot, { ...settings, show_gstin_advance: false }).gstin).toBeNull();
+    expect(buildAdvanceReceipt(booking(), 'ADV-20261113-M-7-1', snapshot, { ...settings, gst_enabled: false }).gstin).toBe('27ABCDE1234F1Z5');
+    expect(buildAdvanceReceipt(booking(), 'ADV-20261113-M-7-1', snapshot, { ...settings, show_gstin_advance: false }).gstin).toBe('27ABCDE1234F1Z5');
     // Never a placeholder GSTIN.
     expect(buildAdvanceReceipt(booking(), 'ADV-20261113-M-7-1', snapshot, { ...settings, gst_number: '  ' }).gstin).toBeNull();
   });
@@ -72,5 +72,15 @@ describe('receipt formatting', () => {
   it('makes a safe file name', () => {
     expect(receiptFileName('ADV-20261113-M-7-1')).toBe('Advance-Receipt-ADV-20261113-M-7-1.pdf');
     expect(receiptFileName('ADV/1 2')).toBe('Advance-Receipt-ADV_1_2.pdf');
+  });
+});
+
+describe('AC room given as Non-AC', () => {
+  it('prints Non-AC in the room details, never AC', async () => {
+    const { useData } = await import('@/data/store');
+    useData.setState({ rooms: [{ roomNo: '201', floor: 'FIRST FLOOR', category: 'AC', bedType: 'Double Bed', rent: 1600 }] } as never);
+    const b = { ...booking(), roomNos: ['201'] };
+    expect(buildAdvanceReceipt(b, 'ADV-20261113-M-7-1', snapshot, settings).roomDetails).toBe('201 (First floor, AC, Double Bed)');
+    expect(buildAdvanceReceipt({ ...b, discountReason: 'AC to Non AC Conversion' }, 'ADV-20261113-M-7-1', snapshot, settings).roomDetails).toBe('201 (First floor, Non-AC, Double Bed)');
   });
 });

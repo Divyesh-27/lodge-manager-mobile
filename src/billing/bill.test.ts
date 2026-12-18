@@ -102,9 +102,12 @@ describe('computeBill (desktop BillingModal maths)', () => {
 });
 
 describe('defaultBillOptions', () => {
-  it("starts from the booking's own choices, like BillingModal", () => {
+  it("starts from the booking's own choices, like BillingModal, with GST ON at checkout", () => {
     const o = defaultBillOptions(booking({ enableGstInvoice: false, showDiscountOnInvoice: false, discountReason: 'Corporate Discount' }), settings, '2026-12-04T10:00');
-    expect(o).toMatchObject({ checkInTime: '2026-12-01T12:00', checkOutTime: '2026-12-04T10:00', days: 3, enableGstInvoice: false, showDiscountOnInvoice: false, discountReason: 'Corporate Discount' });
+    expect(o).toMatchObject({ checkInTime: '2026-12-01T12:00', checkOutTime: '2026-12-04T10:00', days: 3, enableGstInvoice: true, showDiscountOnInvoice: false, discountReason: 'Corporate Discount' });
+    // A finished bill keeps what it was printed with.
+    const done = { ...booking({ enableGstInvoice: false }), checkoutDate: '2026-12-04T10:00:00', finalAmount: 0, totalPaid: 0 };
+    expect(defaultBillOptions(done, settings, '2026-12-20T10:00').enableGstInvoice).toBe(false);
     expect(defaultBillOptions(booking(), settings, '2026-12-04T10:00')).toMatchObject({ enableGstInvoice: true, showDiscountOnInvoice: true, discountReason: 'Normal Discount' });
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { roomDetail, roomsWithDetails } from '@/utils/roomLabel';
+import { isConvertedToNonAc, roomDetail, roomsWithDetails } from '@/utils/roomLabel';
 
 describe('room details on bills (18 Dec 2026)', () => {
   const rooms = [
@@ -16,5 +16,18 @@ describe('room details on bills (18 Dec 2026)', () => {
   });
   it('lists every room', () => {
     expect(roomsWithDetails(['201', '999'], rooms)).toBe('201 (1st floor, AC, Double Bed), 999');
+  });
+});
+
+describe('room given as Non-AC (18 Dec 2026)', () => {
+  const r = (category: string, bedType: string) => ({ roomNo: '1', floor: 'FIRST FLOOR', category, bedType });
+  it('says Non-AC in place of AC or Air Cooled, and only when converted', () => {
+    expect(roomDetail(r('AC', 'Double Bed'), { asNonAc: true })).toBe('First floor, Non-AC, Double Bed');
+    expect(roomDetail(r('Air Cooled', '5 Bed'))).toBe('First floor, Air Cooled, 5 Bed');
+    expect(roomDetail(r('Air Cooled', '5 Bed'), { asNonAc: true })).toBe('First floor, Non-AC, 5 Bed');
+    expect(roomDetail(r('Hall', '9 Bed Hall (AC)'), { asNonAc: true })).toBe('First floor, 9 Bed Hall (Non-AC)');
+    expect(roomDetail(r('Hall', '8 Bed Hall (Non-AC)'), { asNonAc: true })).toBe('First floor, 8 Bed Hall (Non-AC)');
+    expect(isConvertedToNonAc({ discountReason: 'AC to Non AC Conversion' })).toBe(true);
+    expect(isConvertedToNonAc({ discountReason: 'Normal Discount' })).toBe(false);
   });
 });

@@ -66,7 +66,8 @@ export function defaultBillOptions(booking: Booking | HistoryRecord, settings: I
     checkInTime: toLocalDateTimeString(booking.checkIn) || now,
     checkOutTime: (checkoutDate && toLocalDateTimeString(checkoutDate)) || now,
     days: booking.days || 1,
-    enableGstInvoice: booking.enableGstInvoice ?? gstEnabled,
+    // GST starts ON at checkout (18 Dec 2026); a finished bill keeps what it was printed with.
+    enableGstInvoice: checkoutDate ? (booking.enableGstInvoice ?? gstEnabled) : true,
     showDiscountOnInvoice: booking.showDiscountOnInvoice ?? true,
     discountReason: booking.discountReason || booking.discountNote || 'Normal Discount',
     showOtherPersons: false,
@@ -84,6 +85,9 @@ export function daysBetween(checkIn: string, checkOut: string): number | null {
   if (isNaN(a.getTime()) || isNaN(b.getTime()) || !(b > a)) return null;
   return Math.max(1, Math.ceil(Math.abs(b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24)));
 }
+
+/** Same date as the desktop's pdfUtils GSTIN_ALWAYS_FROM. */
+export const GSTIN_ALWAYS_FROM = '2026-12-19';
 
 export function computeBill(booking: Booking | HistoryRecord, opts: BillOptions, ctx: BillContext): BillTotals {
   const settings = ctx.invoiceSettings ?? undefined;
@@ -135,9 +139,9 @@ export function computeBill(booking: Booking | HistoryRecord, opts: BillOptions,
     remaining,
     gstEnabled,
     showBreakupFinal,
-    // Desktop: enableGstInvoice && showGstinFinal && gstEnabled. The phone never
-    // prints the desktop's placeholder GSTIN when none is set.
-    showGstin: opts.enableGstInvoice && showGstinFinal && gstEnabled && gstNumber !== '',
+    // From 19-12-2026 the GST number prints on every final bill (as the desktop);
+    // older bills reprint exactly as before. Never the desktop's placeholder GSTIN.
+    showGstin: gstNumber !== '' && (opts.checkOutTime.slice(0, 10) >= GSTIN_ALWAYS_FROM || (opts.enableGstInvoice && showGstinFinal && gstEnabled)),
   };
 }
 

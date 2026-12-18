@@ -1,4 +1,4 @@
-import { roomsWithDetails } from '@/utils/roomLabel';
+import { isConvertedToNonAc, roomsWithDetails } from '@/utils/roomLabel';
 import { useData } from '@/data/store';
 import { personsForBill } from '@/data/people';
 import { getBookingRoomTotal } from '@/utils/rateModeUtils';
@@ -40,6 +40,8 @@ export interface ReceiptBooking {
   mobile: string;
   roomNos: string[];
   persons: string | number;
+  /** "AC to Non AC Conversion" prints the rooms as Non-AC. */
+  discountReason?: string | null;
   adults?: number;
   children?: number;
   checkIn: string;
@@ -94,7 +96,8 @@ export function buildAdvanceReceipt(
         : round2(perNight * days);
 
   const gstNumber = settings?.gst_number?.trim() ?? '';
-  const showGstin = (settings?.show_gstin_advance ?? true) && (settings?.gst_enabled ?? true) && gstNumber !== '';
+  // The GST number always prints on the advance receipt (18 Dec 2026), when one is set.
+  const showGstin = gstNumber !== '';
 
   return {
     receiptId: payment.receiptId,
@@ -103,7 +106,7 @@ export function buildAdvanceReceipt(
     mobile: booking.mobile,
     roomNos: booking.roomNos.join(', '),
     roomDetails: (() => {
-      const d = roomsWithDetails(booking.roomNos, useData.getState().rooms ?? []);
+      const d = roomsWithDetails(booking.roomNos, useData.getState().rooms ?? [], { asNonAc: isConvertedToNonAc(booking) });
       return d === booking.roomNos.join(', ') ? '' : d;
     })(),
     persons: personsForBill(booking),

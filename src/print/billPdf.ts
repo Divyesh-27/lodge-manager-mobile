@@ -1,4 +1,4 @@
-import { roomsWithDetails } from '@/utils/roomLabel';
+import { isConvertedToNonAc, roomsWithDetails } from '@/utils/roomLabel';
 import { useData } from '@/data/store';
 import { personsForBill } from '@/data/people';
 import type { Booking, HistoryRecord } from '@/types';
@@ -93,7 +93,7 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
   y = Math.max(ly, y + rightRows.length * lineH) + 4;
 
   // Room details (floor, type, beds) always on the bill (18 Dec 2026).
-  const details = roomsWithDetails(b.roomNos, useData.getState().rooms);
+  const details = roomsWithDetails(b.roomNos, useData.getState().rooms, { asNonAc: isConvertedToNonAc({ discountReason: opts.discountReason }) });
   if (details !== b.roomNos.join(', ')) {
     font(10, true);
     const lw = doc.getTextWidth('Room details: ');
