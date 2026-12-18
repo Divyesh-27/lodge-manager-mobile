@@ -1,5 +1,6 @@
 import type { EmployeeRow, InvoiceSettingsRow, PaymentQrRow, RateModeRow, RateRuleRow, RoomModeRateRow, RoomRow } from './cloudRows';
 import { cachedRow, commitRow, writeContext, type WriteContext } from './writeCore';
+import { useData } from './store';
 
 /**
  * Admin Controls on the phone: seasons, season rates, Normal rates, invoice
@@ -164,6 +165,15 @@ export async function saveEmployee(input: EmployeeInput, now: Date = new Date())
   if (!input.name.trim()) throw new Error('Enter the employee name.');
   if (!(input.monthlySalary > 0)) throw new Error('Enter the monthly salary.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.joiningDate)) throw new Error('Pick the joining date.');
+  // As on the desktop: once a salary month is paid, the joining date changes only on the PC (with a reason).
+  if (input.id) {
+    const { employees, salaryPayments } = useData.getState();
+    const before = employees.find((e) => e.id === input.id);
+    const paid = salaryPayments.some((p) => p.employeeId === input.id && p.status === 'Paid' && !p.deleted_at);
+    if (before && paid && before.joiningDate !== input.joiningDate) {
+      throw new Error('A salary month is already paid, so the joining date can only be changed on the PC.');
+    }
+  }
   const c = await writeContext();
   const id = input.id ?? crypto.randomUUID();
   const existing = input.id ? await cachedRow<EmployeeRow>(c, 'employees', id) : null;

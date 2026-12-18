@@ -1,11 +1,15 @@
 import type { AttendanceRecord, BorrowRecord, Employee, SalaryAdvance } from '@/types';
+import { removeRow } from './cache';
+import type { CloudTable, EmployeeRow, SalaryAdjustmentRow } from './cloudRows';
+import { adjustmentToRow, employeeToRow, paymentToRow } from './staffMappers';
+import { payableCycle, payoutRecords, planPayout, type PayoutChoice } from './staffPayout';
 import { generateEmployeeCycles, type AttendanceMark } from '@/utils/salaryCycleUtils';
 import { toLocalDateString } from '@/utils/dateUtils';
 import { formatDayLabel } from '@/utils/roomDayStatus';
 import type { AttendanceRow, BorrowRow, SalaryAdvanceRow } from './cloudRows';
 import { advanceToRow, attendanceToRow, borrowToRow } from './staffMappers';
 import { useData } from './store';
-import { cachedRow, commitRow, writeContext } from './writeCore';
+import { cachedRow, commitRow, republish, writeContext } from './writeCore';
 
 /**
  * Attendance, advances and borrows from the phone. Local first, then queued.
@@ -171,4 +175,103 @@ export async function addBorrow(entry: MoneyEntry, now: Date = new Date()): Prom
   await commitRow(c, { table: 'borrows', entity: BORROW_ENTITY, row, op: 'insert' });
 }
 
-export const STAFF_ENTITIES = [ATTENDANCE_ENTITY, ADVANCE_ENTITY, BORROW_ENTITY];
+export const EMPLOYEE_ENTITY = 'employees';
+export const ADJUSTMENT_ENTITY = 'salary_adjustments';
+export const PAYMENT_ENTITY = 'salary_payments';
+
+export const STAFF_ENTITIES = [ATTENDANCE_ENTITY, ADVANCE_ENTITY, BORROW_ENTITY, EMPLOYEE_ENTITY, ADJUSTMENT_ENTITY, PAYMENT_ENTITY];
+
+// ---------- staff screen (18 Dec 2026): add / edit / working-left / pay / delete ----------
+
+/** Working / Left. Left keeps every record; the last day is today. */
+export async function setEmployeeWorking(employeeId: string, working: boolean, now: Date = new Date()): Promise<void> {
+  const { employees } = staffData();
+  const emp = employeeOf(employeeId, employees);
+  const c = await writeContext();
+  const row = await cachedRow<EmployeeRow>(c, 'employees', emp.id);
+  const iso = now.toISOString();
+  const next: Employee = working
+    ? { ...emp, status: 'active', lastWorkingDate: undefined, updated_at: iso }
+    : { ...emp, status: 'inactive', lastWorkingDate: toLocalDateString(now), updated_at: iso };
+  await commitRow(c, { table: 'employees', entity: EMPLOYEE_ENTITY, row: employeeToRow(next, { deviceId: c.deviceId, now: iso, version: row?.version ?? 1 }), op: 'update' });
+}
+
+/** Removes an advance that is still open (not yet cut from a salary), as the desktop allows. */
+export async function removeSalaryAdvance(advanceId: string, now: Date = new Date()): Promise<void> {
+  const { salaryAdvances } = staffData();
+  const adv = salaryAdvances.find((a) => a.id === advanceId && !a.deleted_at);
+  if (!adv) return;
+  if (adv.status !== 'Open' || adv.kind === 'debt') throw new StaffWriteError('This advance is already cut from a paid salary, so it cannot be removed.');
+  const c = await writeContext();
+  const row = await cachedRow<SalaryAdvanceRow>(c, 'salary_advances', adv.id);
+  const iso = now.toISOString();
+  const next = advanceToRow({ ...adv, deleted_at: iso, updated_at: iso }, { deviceId: c.deviceId, now: iso, version: row?.version ?? 1 });
+  await commitRow(c, { table: 'salary_advances', entity: ADVANCE_ENTITY, row: next, op: 'update' });
+}
+
+/**
+ * Pays the oldest Due salary month, exactly as the PC does (staffPayout.ts).
+ * Needs the internet, so every record reaches the cloud together and the PC
+ * never sees half a payout.
+ */
+export async function paySalary(employeeId: string, choice: PayoutChoice, online: boolean = typeof navigator === 'undefined' ? true : navigator.onLine): Promise<{ slipNumber: string; paymentId: string; net: number }> {
+  if (!online) throw new StaffWriteError('No internet. Paying salary needs the internet so the PC gets it straight away.');
+  const now = choice.now ?? new Date();
+  const today = toLocalDateString(now);
+  const { employees, attendance, salaryAdvances, borrows, salaryPayments } = staffData();
+  const { salaryAdjustments } = useData.getState();
+  const data = { attendance, salaryAdvances, borrows, salaryPayments, salaryAdjustments };
+  const emp = employeeOf(employeeId, employees);
+  const cycle = payableCycle(emp, data, today);
+  if (!cycle) throw new StaffWriteError(`${emp.name} has no salary month to pay yet.`);
+  if (choice.paidOn > today) throw new StaffWriteError('The paid date cannot be in the future.');
+
+  const plan = planPayout(emp, cycle, data, today);
+  const rec = payoutRecords(plan, data, { ...choice, now });
+  const c = await writeContext();
+  const iso = now.toISOString();
+  const meta = async (table: CloudTable, id: string) => ({ deviceId: c.deviceId, now: iso, version: (await cachedRow<{ version?: number }>(c, table, id))?.version ?? 1 });
+
+  // The payment first, then what it settles, then the carried debt.
+  await commitRow(c, { table: 'salary_payments', entity: PAYMENT_ENTITY, row: paymentToRow(rec.payment, { deviceId: c.deviceId, now: iso, version: 1 }), op: 'insert' });
+  for (const a of rec.settledAdvances) {
+    await commitRow(c, { table: 'salary_advances', entity: ADVANCE_ENTITY, row: advanceToRow(a, await meta('salary_advances', a.id)), op: 'update' });
+  }
+  for (const a of rec.appliedAdjustments) {
+    const row: SalaryAdjustmentRow = adjustmentToRow(a, await meta('salary_adjustments', a.id));
+    await commitRow(c, { table: 'salary_adjustments', entity: ADJUSTMENT_ENTITY, row, op: 'update' });
+  }
+  if (rec.newDebt) {
+    await commitRow(c, { table: 'salary_advances', entity: ADVANCE_ENTITY, row: advanceToRow(rec.newDebt, { deviceId: c.deviceId, now: iso, version: 1 }), op: 'insert' });
+  }
+  return { slipNumber: rec.payment.slipNumber ?? '', paymentId: rec.payment.id, net: rec.payment.net_paid };
+}
+
+/** Deletes a staff member and everything about them, in the cloud and on this phone. Needs the internet. */
+export async function deleteEmployeeEverything(employeeId: string): Promise<void> {
+  const st = useData.getState();
+  const emp = employeeOf(employeeId, st.employees);
+  const c = await writeContext();
+  const { deleteEmployeeEverything: rpc } = await import('@/sync/cloud');
+  try {
+    await rpc(emp.id, c.deviceId);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new StaffWriteError(/fetch|network|failed to/i.test(msg) ? 'No internet. Deleting staff needs the internet.' : msg);
+  }
+  const mine = <T extends { id: string; employeeId: string }>(rows: T[]) => rows.filter((r) => r.employeeId === emp.id).map((r) => r.id);
+  const gone: [CloudTable, string[]][] = [
+    ['attendance', mine(st.attendance)],
+    ['salary_advances', mine(st.salaryAdvances)],
+    ['borrows', mine(st.borrows)],
+    ['salary_adjustments', mine(st.salaryAdjustments)],
+    ['salary_payments', mine(st.salaryPayments)],
+    ['employees', [emp.id]],
+  ];
+  for (const [table, ids] of gone) {
+    for (const id of ids) await removeRow(c.db, table, id);
+  }
+  // Drop anything still queued for them: the cloud would refuse it anyway.
+  await c.db.run(`DELETE FROM outbox WHERE entity_id IN (${gone.flatMap(([, ids]) => ids).map(() => '?').join(',') || "''"})`, gone.flatMap(([, ids]) => ids));
+  for (const [table] of gone) republish(table);
+}

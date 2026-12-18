@@ -220,3 +220,78 @@ export function borrowToRow(b: BorrowRecord, meta: WriteMeta): BorrowRow {
     ...stamp(meta),
   };
 }
+
+// ---------- staff screen writes (18 Dec 2026): same columns as the desktop's syncActions ----------
+
+export function employeeToRow(e: Employee, meta: WriteMeta): EmployeeRow {
+  return {
+    id: e.id,
+    name: e.name,
+    role_id: e.roleId || null,
+    shift_id: e.shiftId || null,
+    monthly_salary: e.monthlySalary,
+    joining_date: e.joiningDate,
+    status: e.status || 'active',
+    phone: e.phone || null,
+    last_working_date: e.lastWorkingDate || null,
+    deleted_at: e.deleted_at ?? null,
+    created_at: e.created_at || meta.now,
+    ...stamp(meta),
+  };
+}
+
+export function adjustmentToRow(a: SalaryAdjustment, meta: WriteMeta): SalaryAdjustmentRow {
+  return {
+    id: a.id,
+    employee_id: a.employeeId,
+    cycle_id: a.cycleId ?? null,
+    amount: a.amount,
+    reason: a.reason,
+    type: a.type,
+    status: a.status,
+    payout_id: a.payoutId ?? null,
+    deleted_at: a.deleted_at ?? null,
+    ...stamp(meta),
+  };
+}
+
+export function paymentToRow(p: SalaryPayment, meta: WriteMeta): SalaryPaymentRow {
+  return {
+    id: p.id,
+    employee_id: p.employeeId,
+    month: p.month,
+    slip_number: p.slipNumber || null,
+    cycle_start: p.cycleStart || null,
+    cycle_end: p.cycleEnd || null,
+    cycle_days: p.cycleDays ?? null,
+    salary_used: p.salaryUsed ?? null,
+    per_day: p.perDay ?? null,
+    gross: p.gross,
+    present_days: p.presentDays ?? null,
+    absent_days: p.absentDays ?? null,
+    paid_leave_days: p.paidLeaveDays ?? null,
+    unpaid_leave_days: p.unpaidLeaveDays ?? null,
+    not_marked_days: p.notMarkedDays ?? null,
+    half_days: p.halfDays ?? null,
+    pay_basis_days: p.payBasisDays ?? null,
+    payable_amount: p.payableAmount ?? null,
+    is_transition_cycle: p.isTransitionCycle ?? null,
+    attendance_deduction: p.attendanceDeduction ?? null,
+    earned_amount: p.earnedAmount ?? null,
+    advance_deducted: p.advance_deducted || 0,
+    carried_forward_advance_in: p.carriedForwardAdvanceIn ?? null,
+    carried_forward_advance_out: p.carriedForwardAdvanceOut ?? null,
+    borrow_deducted: p.borrow_deducted || 0,
+    adjustments_total: p.adjustmentsTotal ?? null,
+    net_paid: p.net_paid,
+    paid_on: p.paid_on,
+    payment_ref: p.payment_ref || null,
+    note: p.note || null,
+    status: p.status || 'Paid',
+    is_final_settlement: p.isFinalSettlement ?? null,
+    last_working_date: p.lastWorkingDate || null,
+    deleted_at: p.deleted_at ?? null,
+    created_at: p.created_at || meta.now,
+    ...stamp(meta),
+  };
+}

@@ -663,3 +663,15 @@ export async function uploadPaymentQr(id: string, image: Blob): Promise<string> 
 export async function removePaymentQrImage(path: string): Promise<void> {
   await client().storage.from(PAYMENT_QR_BUCKET).remove([path]);
 }
+
+// ---------- delete a staff member everywhere (18 Dec 2026) ----------
+
+/**
+ * Removes one employee and all their attendance, advances, borrows,
+ * adjustments and salary payments in the cloud, and leaves a tombstone so the
+ * PC removes its copy too and nothing brings them back. Needs the internet.
+ */
+export async function deleteEmployeeEverything(employeeId: string, deviceId: string): Promise<void> {
+  const { error } = await client().rpc('delete_employee_everything', { p_id: employeeId, p_device: deviceId });
+  if (error) throw new Error(error.message);
+}

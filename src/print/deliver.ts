@@ -64,6 +64,12 @@ export const billJob = (bill: BillDoc): PdfJob => ({
   render: (a) => renderBillPdf(bill, a),
 });
 
+export const salarySlipJob = (slip: import('@/data/staffPayout').ShortSlip): PdfJob => ({
+  fileName: `Salary-slip-${slip.name.replace(/[^A-Za-z0-9 _-]/g, '').trim().replace(/\s+/g, '-') || 'staff'}-${slip.from}.pdf`,
+  title: `Salary slip ${slip.name}`,
+  render: async (a) => (await import('./salarySlipPdf')).renderSalarySlipPdf(slip, a),
+});
+
 /** Sends the PDF to the lodge PC's printer (18 Dec 2026). Returns the print job id to follow. */
 export async function printAtLodge(job: PdfJob, kind: import('@/sync/cloud').PrintKind): Promise<string> {
   const { sendPrintJob } = await import('@/sync/cloud');

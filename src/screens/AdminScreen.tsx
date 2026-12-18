@@ -6,6 +6,7 @@ import { checkoutTimeLabel } from '@/utils/availabilityUtils';
 import { ArrowLeft, BedDouble, Building2, CalendarRange, Clock, QrCode, ChevronRight, IndianRupee, Plus, Shield, Sparkles, Trash2, Users } from 'lucide-react';
 import { ChipSelect, NumberField, Switch, TextField } from '@/components/fields';
 import { Button, Notice, Section, Sheet } from '@/components/ui';
+import { EmployeeSheet } from './staff/EmployeeForm';
 import { DateField, DateTimeField } from '@/components/DateTimeField';
 import { addRatePeriod, addRateMode, deleteRatePeriod, setWeekendRule, saveEmployee, saveHotelDetails, setActiveRateMode, setSeasonRate, type EmployeeInput } from '@/data/adminWrites';
 import { useData } from '@/data/store';
@@ -379,11 +380,6 @@ function HotelSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
-const todayIso = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
 /** Employees: add one, or tap to edit salary, role, shift, phone or active status. */
 function Employees() {
   const { employees, staffRoles, shifts } = useData();
@@ -418,67 +414,3 @@ function Employees() {
   );
 }
 
-function EmployeeSheet({
-  employee,
-  roles,
-  shifts,
-  onClose,
-}: {
-  employee: Employee | null;
-  roles: { id: string; name: string; deleted_at?: string | null }[];
-  shifts: { id: string; name: string; deleted_at?: string | null }[];
-  onClose: () => void;
-}) {
-  const liveRoles = roles.filter((r) => !r.deleted_at);
-  const liveShifts = shifts.filter((s) => !s.deleted_at);
-  const [form, setForm] = useState<EmployeeInput>(() => ({
-    id: employee?.id,
-    name: employee?.name ?? '',
-    roleId: employee?.roleId ?? liveRoles[0]?.id ?? '',
-    shiftId: employee?.shiftId ?? liveShifts[0]?.id ?? '',
-    monthlySalary: employee?.monthlySalary ?? 0,
-    joiningDate: employee?.joiningDate ?? todayIso(),
-    phone: employee?.phone ?? '',
-    status: employee?.status === 'inactive' ? 'inactive' : 'active',
-  }));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const set = <K extends keyof EmployeeInput>(k: K, v: EmployeeInput[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await saveEmployee(form);
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet open onClose={onClose} title={employee ? `Edit ${employee.name}` : 'New employee'}>
-      <TextField label="Name" value={form.name} onChange={(v) => set('name', v)} autoCapitalize="words" />
-      <NumberField label="Monthly salary" prefix="₹" value={form.monthlySalary} onChange={(v) => set('monthlySalary', v)} />
-      <ChipSelect
-        label="Role"
-        value={liveRoles.find((r) => r.id === form.roleId)?.name ?? ''}
-        options={liveRoles.map((r) => r.name)}
-        onChange={(n) => set('roleId', liveRoles.find((r) => r.name === n)?.id ?? '')}
-      />
-      <ChipSelect
-        label="Shift"
-        value={liveShifts.find((s) => s.id === form.shiftId)?.name ?? ''}
-        options={liveShifts.map((s) => s.name)}
-        onChange={(n) => set('shiftId', liveShifts.find((s) => s.name === n)?.id ?? '')}
-      />
-      <DateTimeField label="Joining date" value={`${form.joiningDate}T09:00`} onChange={(v) => set('joiningDate', v.slice(0, 10))} />
-      <TextField label="Phone" hint="optional" value={form.phone ?? ''} onChange={(v) => set('phone', v)} type="tel" inputMode="tel" />
-      <Switch label="Active" hint={form.status === 'active' ? 'Shows in attendance and salary' : 'Hidden from attendance'} checked={form.status === 'active'} onChange={(v) => set('status', v ? 'active' : 'inactive')} />
-      {error && <div className="text-sm text-destructive">{error}</div>}
-      <Button className="min-h-[56px] w-full" disabled={busy} onClick={() => void save()}>
-        {busy ? 'Saving…' : 'Save'}
-      </Button>
-    </Sheet>
-  );
-}

@@ -101,3 +101,8 @@ export function toLocalInput(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+/** Re-reads a table from the local cache into the screens (after rows were removed directly). */
+export function republish(table?: CloudTable) {
+  publish(table);
+}
