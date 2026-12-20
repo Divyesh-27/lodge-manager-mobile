@@ -5,7 +5,7 @@ import type { Booking, HistoryRecord } from '@/types';
 import type { BillOptions, BillTotals } from '@/billing/bill';
 import { formatDateTime } from '@/lib/datetime';
 import { formatDayLabel } from '@/utils/roomDayStatus';
-import { receiptMoney } from './advanceReceipt';
+import { receiptMoney, shortDiscountLabel } from './advanceReceipt';
 import { CENTER, CONTENT_W, drawHotelHeader, labelled, MARGIN, newPdf, PAGE_W, PT, type PdfAssets } from './pdfKit';
 
 /**
@@ -122,7 +122,11 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
     doc.text(amount, right, y, { align: 'right' });
     y += lines.length * 11 * PT * 1.4 + 3.5;
   };
-  row(`Room Rent (${b.roomNos.map((r) => `Room ${r}`).join(', ')}) - ${opts.days} Night(s)`, t.originalRoomTotal.toFixed(2));
+  // 20 Dec 2026: with the discount hidden, the room reads as the discounted rate from the start.
+  const roomAmount = showDiscount ? t.originalRoomTotal : t.netRoomTotal;
+  const perNight = opts.days > 0 ? roomAmount / opts.days : 0;
+  const rateText = perNight > 0 ? ` @ ₹${perNight.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/night` : '';
+  row(`Room Rent (${b.roomNos.map((r) => `Room ${r}`).join(', ')}) - ${opts.days} Night(s)${rateText}`, roomAmount.toFixed(2));
   if (showDiscount) row(`Discount (${opts.discountReason})`, `- ${b.discount.toFixed(2)}`, RED);
   for (const e of b.extras) row(e.desc, e.amt.toFixed(2));
   y += 4;
@@ -145,7 +149,7 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
 
   if (t.showBreakupFinal) {
     total('Base Room Rent:', m(showDiscount ? t.originalRoomTotal : t.gstInfo.baseRent));
-    if (showDiscount) total(`Discount (${opts.discountReason}):`, `(-) ${m(b.discount)}`, { color: RED });
+    if (showDiscount) total(`${shortDiscountLabel(opts.discountReason)}:`, `(-) ${m(b.discount)}`, { color: RED });
     if (t.extrasTotal > 0) total(`${t.extrasLabel}:`, `+ ${m(t.extrasTotal)}`);
     total(`CGST (${t.gstInfo.cgstRate}%):`, m(t.gstInfo.cgstAmount));
     total(`SGST (${t.gstInfo.sgstRate}%):`, m(t.gstInfo.sgstAmount));
@@ -153,7 +157,7 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
     total('Grand Total:', m(t.totalAmount), { bold: true });
   } else {
     total('Room Charges:', m(showDiscount ? t.originalRoomTotal : t.netRoomTotal));
-    if (showDiscount) total(`Discount (${opts.discountReason}):`, `(-) ${m(b.discount)}`, { color: RED });
+    if (showDiscount) total(`${shortDiscountLabel(opts.discountReason)}:`, `(-) ${m(b.discount)}`, { color: RED });
     if (t.extrasTotal > 0) total(`${t.extrasLabel}:`, `+ ${m(t.extrasTotal)}`);
     rule(0.3);
     total('Total Amount:', m(t.totalAmount), { bold: true });

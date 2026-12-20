@@ -42,6 +42,10 @@ export interface ReceiptBooking {
   persons: string | number;
   /** "AC to Non AC Conversion" prints the rooms as Non-AC. */
   discountReason?: string | null;
+  /** The booking's discount (e.g. AC to Non-AC). Taken off the room total. */
+  discount?: number | null;
+  /** Show the discount as its own line; off = the rate reads as the discounted one from the start. */
+  showDiscountOnInvoice?: boolean | null;
   adults?: number;
   children?: number;
   checkIn: string;
@@ -64,12 +68,20 @@ export interface AdvanceReceipt {
   amount: number;
   /** null when the booking has no locked rates. */
   roomTotal: number | null;
+  /** Shown as its own line (0 = no line). */
+  discount: number;
+  discountLabel: string;
   totalAdvancePaid: number;
   /** null when roomTotal is null. */
   balance: number | null;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A label short enough for the totals column: "AC to Non-AC discount" or "Discount". */
+export function shortDiscountLabel(reason?: string | null): string {
+  return /ac to non ac/i.test(reason ?? '') ? 'AC to Non-AC discount' : 'Discount';
+}
 
 export function buildAdvanceReceipt(
   booking: ReceiptBooking,
@@ -95,6 +107,9 @@ export function buildAdvanceReceipt(
         ? round2(getBookingRoomTotal('receipt', booking.roomNos, booking.checkIn, days, { rooms: [], bookingRateSnapshots: { receipt: snapshot } }))
         : round2(perNight * days);
 
+  const discount = Math.max(0, round2(Number(booking.discount) || 0));
+  const showDiscount = discount > 0 && (booking.showDiscountOnInvoice ?? true);
+
   const gstNumber = settings?.gst_number?.trim() ?? '';
   // The GST number always prints on the advance receipt (18 Dec 2026), when one is set.
   const showGstin = gstNumber !== '';
@@ -114,9 +129,13 @@ export function buildAdvanceReceipt(
     checkIn: formatDateTime(booking.checkIn),
     payMode: payment.payMode,
     amount: round2(Number(payment.amount) || 0),
-    roomTotal,
+    // 20 Dec 2026: the discount is always taken off. Shown on its own line when
+    // "show discount" is on; otherwise the room total is already the discounted one.
+    roomTotal: roomTotal === null ? null : showDiscount ? roomTotal : round2(Math.max(0, roomTotal - discount)),
+    discount: roomTotal !== null && showDiscount ? discount : 0,
+    discountLabel: shortDiscountLabel(booking.discountReason),
     totalAdvancePaid: paidSoFar,
-    balance: roomTotal === null ? null : round2(roomTotal - paidSoFar),
+    balance: roomTotal === null ? null : round2(Math.max(0, roomTotal - discount) - paidSoFar),
   };
 }
 

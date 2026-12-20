@@ -79,13 +79,16 @@ export async function renderAdvanceReceiptPdf(r: AdvanceReceipt, assets: PdfAsse
   // ---- Totals (right half) ----
   const tx = PAGE_W - MARGIN - CONTENT_W / 2;
   const tRight = PAGE_W - MARGIN;
-  const totalLine = (label: string, value: string, bold: boolean) => {
-    font(11, bold);
+  const totalLine = (label: string, value: string, bold: boolean, color: 'black' | [number, number, number] = 'black') => {
+    font(11, bold, color);
     doc.text(label, tx, y);
     doc.text(value, tRight, y, { align: 'right' });
     y += 11 * PT * 1.8;
   };
   if (r.roomTotal !== null) totalLine('Estimated Room Total:', receiptMoney(r.roomTotal), false);
+  if (r.roomTotal !== null && r.discount > 0) {
+    totalLine(`${r.discountLabel}:`, `(-) ${receiptMoney(r.discount)}`, false, [200, 30, 30]);
+  }
   totalLine('Total Advance Paid:', `(-) ${receiptMoney(r.totalAdvancePaid)}`, true);
   if (r.balance !== null) {
     doc.setLineWidth(0.3);
