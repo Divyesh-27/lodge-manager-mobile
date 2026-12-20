@@ -347,6 +347,9 @@ export interface CloudTables {
   salary_adjustments: SalaryAdjustmentRow;
   salary_payments: SalaryPaymentRow;
   revenue_daily: RevenueDailyRow;
+  purchase_items: import('@/utils/purchaseUtils').PurchaseItem & Bookkeeping;
+  purchase_bills: import('@/utils/purchaseUtils').PurchaseBill & Bookkeeping;
+  purchase_stock_moves: import('@/utils/purchaseUtils').StockMove & Bookkeeping;
 }
 
 export type CloudTable = keyof CloudTables;
@@ -378,7 +381,13 @@ export const CLOUD_TABLES: CloudTable[] = [
   'bookings',
   ...STAFF_TABLES,
   'revenue_daily',
+  'purchase_items',
+  'purchase_bills',
+  'purchase_stock_moves',
 ];
+
+/** Purchase (20 Dec 2026): writes stay off until all three sync. */
+export const PURCHASE_TABLES = ['purchase_items', 'purchase_bills', 'purchase_stock_moves'] as const satisfies readonly CloudTable[];
 
 /*
  * Every table is replaced in full on each pull (src/data/cache.ts replaceTable).
@@ -387,4 +396,4 @@ export const CLOUD_TABLES: CloudTable[] = [
  */
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
-export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily']);
+export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily', 'purchase_items', 'purchase_bills', 'purchase_stock_moves']);

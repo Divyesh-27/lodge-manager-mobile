@@ -2,7 +2,7 @@ import { todayStr } from '@/utils/roomDayStatus';
 import { installRipples, withViewTransition } from '@/lib/motion';
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { BedDouble, CalendarDays, ClipboardList, LayoutDashboard, Menu } from 'lucide-react';
+import { BedDouble, CalendarDays, ClipboardList, Ellipsis, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '@/auth/useAuth';
 import { resetData, useData } from '@/data/store';
 import { handleBack } from '@/lib/backStack';
@@ -19,6 +19,8 @@ import { RevenueScreen } from '@/screens/revenue/RevenueScreen';
 import { HistoryScreen } from '@/screens/HistoryScreen';
 import { AdminScreen } from '@/screens/AdminScreen';
 import { Sidebar, type SidebarPage } from '@/components/Sidebar';
+import { PurchaseScreen } from '@/screens/purchase/PurchaseScreen';
+import { ProfileScreen } from '@/screens/ProfileScreen';
 import { ReceiptSheet } from '@/components/ReceiptSheet';
 import { UpdateBanner } from '@/update/UpdateBanner';
 import { SyncErrorBanner } from '@/components/SyncErrorBanner';
@@ -210,8 +212,8 @@ export default function App() {
               onClick={() => setSidebarOpen(true)}
               className="press-scale relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
             >
-              <Menu size={22} strokeWidth={2} aria-hidden />
-              Menu
+              <Ellipsis size={22} strokeWidth={2} aria-hidden />
+              More
               {sync.chip.kind !== 'synced' && (
                 <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-status-maintenance animate-pulse" aria-label="sync needs a look" />
               )}
@@ -241,6 +243,8 @@ export default function App() {
         </div>
       )}
       {overlay === 'revenue' && <RevenueScreen onClose={() => setOverlay(null)} />}
+      {overlay === 'purchase' && <PurchaseScreen onClose={() => setOverlay(null)} />}
+      {overlay === 'profile' && <ProfileScreen onClose={() => setOverlay(null)} sync={sync} email={auth.email} />}
       {overlay === 'history' && <HistoryScreen onClose={() => setOverlay(null)} />}
       {overlay === 'admin' && <AdminScreen onClose={() => setOverlay(null)} />}
       <CloudCheckSheet open={overlay === 'cloud-check'} onClose={() => setOverlay(null)} />

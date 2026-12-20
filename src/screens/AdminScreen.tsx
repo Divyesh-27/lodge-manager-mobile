@@ -133,7 +133,7 @@ function SeasonSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
   };
   return (
     <Sheet open={open} onClose={onClose} title="Season in use">
-      {!rateModes && <Notice tone="warn">Seasons have not synced to this phone yet. Tap Sync now in the Menu, then try again.</Notice>}
+      {!rateModes && <Notice tone="warn">Seasons have not synced to this phone yet. Tap Sync now in More → Profile, then try again.</Notice>}
       {(rateModes ?? []).map((m) => {
         const active = m.id === activeRateModeId;
         return (
@@ -196,7 +196,7 @@ function RatePeriods() {
     }
   };
 
-  if (!rateModes) return <Notice tone="warn">Seasons have not synced to this phone yet. Tap Sync now in the Menu, then try again.</Notice>;
+  if (!rateModes) return <Notice tone="warn">Seasons have not synced to this phone yet. Tap Sync now in More → Profile, then try again.</Notice>;
   if (seasons.length === 0) return <Notice>Add a season first (for example "Weekend" or "Diwali") and set its rates in Season rates.</Notice>;
 
   const weekendSeason = weekend ? nameOf(weekend.modeId) : '';
