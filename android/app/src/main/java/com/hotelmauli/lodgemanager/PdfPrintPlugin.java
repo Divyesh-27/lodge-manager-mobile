@@ -106,7 +106,9 @@ public class PdfPrintPlugin extends Plugin {
         String phone = call.getString("phone", "");
         String text = call.getString("text", "");
         String path = call.getString("path");
-        if (phone == null || !phone.matches("\\d{11,15}")) {
+        // No number with a PDF: WhatsApp shows its own chat list (purchase bills).
+        boolean pickChat = (phone == null || phone.isEmpty()) && path != null && !path.isEmpty();
+        if (!pickChat && (phone == null || !phone.matches("\\d{11,15}"))) {
             call.reject("Invalid mobile number.", "BAD_NUMBER");
             return;
         }
@@ -131,7 +133,7 @@ public class PdfPrintPlugin extends Plugin {
                 intent.putExtra(Intent.EXTRA_STREAM, uri);
                 if (!text.isEmpty()) intent.putExtra(Intent.EXTRA_TEXT, text);
                 // WhatsApp opens this contact's chat directly instead of its picker.
-                intent.putExtra("jid", phone + "@s.whatsapp.net");
+                if (!pickChat) intent.putExtra("jid", phone + "@s.whatsapp.net");
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } else {
                 intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + phone + "?text=" + Uri.encode(text)));

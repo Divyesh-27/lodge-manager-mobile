@@ -7,6 +7,7 @@ import logoUrl from './assets/mauli-logo.png?url';
 import { receiptFileName, type AdvanceReceipt } from './advanceReceipt';
 import { billFileName, renderBillPdf, type BillDoc } from './billPdf';
 import { arrayBufferToBase64, type PdfAssets } from './pdfKit';
+import { purchaseFileName } from './purchaseFileName';
 import { renderAdvanceReceiptPdf } from './receiptPdf';
 
 /**
@@ -69,6 +70,20 @@ export const salarySlipJob = (slip: import('@/data/staffPayout').ShortSlip): Pdf
   title: `Salary slip ${slip.name}`,
   render: async (a) => (await import('./salarySlipPdf')).renderSalarySlipPdf(slip, a),
 });
+
+/** A purchase bill (details and photos) as a PDF. */
+export const purchaseJob = (p: import('@/utils/purchaseUtils').InventoryPurchase, photos: string[]): PdfJob => ({
+  fileName: purchaseFileName(p),
+  title: `Purchase ${p.shop || 'bill'}`,
+  render: async (a) => (await import('./purchasePdf')).renderPurchasePdf(p, photos, a),
+});
+
+/** Opens WhatsApp with the PDF attached; the person picks the chat there. */
+export async function pdfToWhatsApp(job: PdfJob, text: string): Promise<void> {
+  if (!(await canWhatsApp())) return sharePdf(job);
+  const { fileName, buf } = await makePdf(job);
+  await PdfPrint.sendWhatsApp({ phone: '', text, path: await writeToCache(fileName, buf) });
+}
 
 /** Sends the PDF to the lodge PC's printer (18 Dec 2026). Returns the print job id to follow. */
 export async function printAtLodge(job: PdfJob, kind: import('@/sync/cloud').PrintKind): Promise<string> {

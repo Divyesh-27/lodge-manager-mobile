@@ -533,3 +533,11 @@ The phone needs these in realtime: `bookings`, `rooms`, `room_statuses`,
 4. 4 (staff). Unblocks Phase 3.
 5. 5a (`revenue_daily`). Unblocks the phone's Revenue screen.
 6. 5 and 6. Unblocks Phase 5.
+
+## Inventory (22 Dec 2026)
+
+`inventory_purchases` (bills; photo file names in `bill_photos`, because the
+outbox privacy guard strips fields starting with "photo") and
+`inventory_vendors`. Bill photos go to the private `purchase-photos` bucket;
+the lodge PC copies them and clears the cloud copy. The 20 Dec tables
+`purchase_items`, `purchase_bills` and `purchase_stock_moves` are no longer read.

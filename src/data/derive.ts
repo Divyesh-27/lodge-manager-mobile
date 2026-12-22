@@ -17,7 +17,7 @@ import type {
 } from '@/types';
 import { DEFAULT_RATE_MODES, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { PURCHASE_TABLES, STAFF_TABLES, type CloudTable, type CloudTables, type PaymentQrRow } from './cloudRows';
-import type { PurchaseBill, PurchaseItem, StockMove } from '@/utils/purchaseUtils';
+import { purchaseFromRow, vendorFromRow, type InventoryPurchase, type InventoryVendor } from '@/utils/purchaseUtils';
 import type { BookingRequestRow } from './bookingRequest';
 import { revenueDayFromRow, type RevenueDay } from './revenueMappers';
 import {
@@ -47,10 +47,9 @@ export type RowsByTable = { [T in CloudTable]?: CloudTables[T][] };
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 export interface DerivedData {
-  /** Purchase (20 Dec 2026), shared with the PC. Deleted rows are dropped here. */
-  purchaseItems: PurchaseItem[];
-  purchaseBills: PurchaseBill[];
-  stockMoves: StockMove[];
+  /** Inventory (22 Dec 2026), shared with the PC. Deleted rows are dropped here. */
+  purchases: InventoryPurchase[];
+  vendors: InventoryVendor[];
   purchaseSynced: boolean;
   /** Lodge checkout time from Admin (cloud app_settings); on at 12:00 when not set. */
   checkoutPolicy: CheckoutPolicy;
@@ -206,18 +205,11 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
       .filter((d): d is RevenueDay => d !== null)
       .sort((a, b) => a.day.localeCompare(b.day)),
     revenueSynced: !missingTables.has('revenue_daily'),
-    purchaseItems: (rows.purchase_items ?? [])
+    purchases: (rows.inventory_purchases ?? []).filter((r) => !r.deleted_at).map(purchaseFromRow),
+    vendors: (rows.inventory_vendors ?? [])
       .filter((r) => !r.deleted_at)
-      .map((r) => ({ ...r, opening_quantity: num(r.opening_quantity), min_quantity: num(r.min_quantity), purchase_price: num(r.purchase_price) }))
-      .sort((a, b) => a.item_name.localeCompare(b.item_name)),
-    purchaseBills: (rows.purchase_bills ?? [])
-      .filter((r) => !r.deleted_at)
-      .map((r) => ({ ...r, invoice_amount: num(r.invoice_amount), gst_amount: num(r.gst_amount), total_amount: num(r.total_amount) }))
-      .sort((a, b) => b.bill_date.localeCompare(a.bill_date) || String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))),
-    stockMoves: (rows.purchase_stock_moves ?? [])
-      .filter((r) => !r.deleted_at)
-      .map((r) => ({ ...r, quantity_added: num(r.quantity_added), quantity_removed: num(r.quantity_removed) }))
-      .sort((a, b) => b.move_date.localeCompare(a.move_date) || String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))),
+      .map(vendorFromRow)
+      .sort((a, b) => a.name.localeCompare(b.name)),
     purchaseSynced: PURCHASE_TABLES.every((t) => !missingTables.has(t)),
   };
 }

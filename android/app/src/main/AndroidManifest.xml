@@ -47,4 +47,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Self-update: opens Android's installer for a release APK. The user confirms every install. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Purchase bill photos are also kept in the phone's gallery (old Android versions need these) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 </manifest>

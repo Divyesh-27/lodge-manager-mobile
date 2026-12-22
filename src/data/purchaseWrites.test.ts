@@ -1,18 +1,25 @@
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createSqlJsDb } from '@/db/sqljs';
+import { listByStatus } from '@/db/outbox';
 import { migrate } from '@/db/schema';
+import { createSqlJsDb } from '@/db/sqljs';
 import type { SqlDb } from '@/db/types';
-import { purchaseDashboard, stockByItem, totalByVendor, valueByCategory, type PurchaseItem, type StockMove } from '@/utils/purchaseUtils';
+import { purchaseFileName } from '@/print/purchaseFileName';
+import { purchaseRows } from '@/print/purchasePdf';
+import { dueSummary, nextPhotoName, purchaseFromRow, purchasesInMonth, purchaseTotal, shiftMonth, shopNames, type InventoryPurchase, type InventoryVendor } from '@/utils/purchaseUtils';
 import { loadTable } from './cache';
-import { addStockMove, deletePurchaseItem, savePurchaseBill, savePurchaseItem } from './purchaseWrites';
+import { addVendor, deletePurchase, deleteVendor, payPurchase, savePurchase } from './purchaseWrites';
 import { useData } from './store';
 import { setWriteContext } from './writeCore';
 
-const NOW = new Date(2026, 11, 20, 21, 0);
+const NOW = new Date(2026, 11, 22, 21, 0);
+const ID = '11111111-1111-4111-8111-111111111111';
 let SQL: SqlJsStatic;
 let db: SqlDb;
-const soap: PurchaseItem = { id: '11111111-1111-4111-8111-111111111111', item_name: 'Soap', category: 'Toiletries', unit: 'Pcs', opening_quantity: 100, min_quantity: 40, purchase_price: 8, supplier: 'Sai', notes: '' };
+const bill = (o: Partial<InventoryPurchase>): InventoryPurchase => ({ id: ID, bill_date: '2026-12-20', amount: 100, shop: 'Sai', payment_mode: 'Cash', note: '', bill_photos: [], due: false, paid_on: null, ...o });
+const draft = { bill_date: '2026-12-22', amount: 450.505, shop: ' Sai Traders ', pay: 'Cash' as const, note: ' soap ', photos: [`${ID}-0.jpg`] };
+const bills = () => loadTable<InventoryPurchase>(db, 'inventory_purchases');
+const shops = () => loadTable<InventoryVendor>(db, 'inventory_vendors');
 
 beforeAll(async () => {
   SQL = await initSqlJs();
@@ -21,70 +28,70 @@ beforeEach(async () => {
   db = createSqlJsDb(new SQL.Database());
   await migrate(db);
   setWriteContext(async () => ({ db, deviceId: 'dev' }));
-  useData.setState({ purchaseItems: [soap], purchaseBills: [], stockMoves: [], purchaseSynced: true });
+  useData.setState({ purchases: [], vendors: [], purchaseSynced: true });
 });
 
-const mv = (id: string, add: number, rem: number, deleted = false): StockMove => ({
-  id, move_date: '2026-12-19', item_id: soap.id, item_name: 'Soap', quantity_added: add, quantity_removed: rem, reason: '', user_name: '', remarks: '', deleted_at: deleted ? 'x' : null,
-});
-
-describe('purchase rules (shared with the PC)', () => {
-  it('stock = opening + in - out, ignoring deleted entries', () => {
-    expect(stockByItem([soap], [mv('a', 20, 0), mv('b', 0, 85), mv('c', 0, 50, true)]).get(soap.id)).toBe(35);
+describe('inventory rules (shared with the PC)', () => {
+  it('month totals, order and Pay later total', () => {
+    const list = [bill({ id: 'a' }), bill({ id: 'b', bill_date: '2026-12-22', amount: 50.5, due: true }), bill({ id: 'c', bill_date: '2026-11-30', amount: 9, due: true })];
+    expect(purchaseTotal(list, '2026-12')).toBe(150.5);
+    expect(purchasesInMonth(list, '2026-12').map((p) => p.id)).toEqual(['b', 'a']);
+    expect(dueSummary(list)).toEqual({ count: 2, total: 59.5 });
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
   });
-  it('dashboard: value, this month, unpaid, low and out', () => {
-    const tissue = { ...soap, id: 't', item_name: 'Tissue', opening_quantity: 0, min_quantity: 10, purchase_price: 20 };
-    const d = purchaseDashboard(
-      [soap, tissue],
-      [
-        { id: 'b1', bill_number: '', vendor: 'Sai', bill_date: '2026-12-18', invoice_amount: 0, gst_amount: 0, total_amount: 2360, payment_status: 'Paid', notes: '' },
-        { id: 'b2', bill_number: '', vendor: 'Cloth', bill_date: '2026-11-05', invoice_amount: 0, gst_amount: 0, total_amount: 7350, payment_status: 'Unpaid', notes: '' },
-      ],
-      [mv('a', 0, 70)],
-      '2026-12-20',
-    );
-    expect(d).toMatchObject({ totalItems: 2, inventoryValue: 240, purchasesThisMonth: 2360, unpaidTotal: 7350 });
-    expect(d.low.map((x) => x.item.item_name)).toEqual(['Soap']);
-    expect(d.out.map((x) => x.item.item_name)).toEqual(['Tissue']);
-    expect(valueByCategory([soap], [])).toEqual([['Toiletries', 800]]);
-    expect(totalByVendor([{ id: 'b', bill_number: '', vendor: ' Sai ', bill_date: '2026-12-01', invoice_amount: 0, gst_amount: 0, total_amount: 10, payment_status: 'Paid', notes: '' }])).toEqual([['Sai', 10]]);
+  it('vendors first, then shops from older bills, no doubles', () => {
+    expect(shopNames([{ id: 'v', name: 'Sai', phone: '' }], [bill({ shop: 'sai ' }), bill({ shop: 'Om' })])).toEqual(['Sai', 'Om']);
+  });
+  it('photo names never reuse one already taken; bad names are dropped', () => {
+    expect(nextPhotoName('x', ['x-0.jpg', 'x-1.jpg'])).toBe('x-2.jpg');
+    expect(purchaseFromRow({ bill_photos: ['../a.jpg', 'ok-0.jpg'], amount: '12.5' })).toMatchObject({ bill_photos: ['ok-0.jpg'], amount: 12.5, due: false });
   });
 });
 
-describe('purchase writes on the phone', () => {
-  it('a new item is queued with its opening stock', async () => {
-    useData.setState({ purchaseItems: [] });
-    await savePurchaseItem({ item_name: ' Bedsheet ', category: 'Linen', unit: 'Pcs', min_quantity: 10, purchase_price: 350, supplier: '', notes: '' }, 30, NOW);
-    const [row] = await loadTable<PurchaseItem & { source: string }>(db, 'purchase_items');
-    expect(row).toMatchObject({ item_name: 'Bedsheet', opening_quantity: 30, source: 'mobile', device: 'dev' });
+describe('inventory writes on the phone', () => {
+  it('a bill is queued, and its new shop becomes a vendor', async () => {
+    await savePurchase(ID, draft, NOW);
+    expect((await bills())[0]).toMatchObject({ amount: 450.51, shop: 'Sai Traders', note: 'soap', payment_mode: 'Cash', due: false, source: 'mobile', device: 'dev' });
+    expect((await shops()).map((v) => v.name)).toEqual(['Sai Traders']);
+    const queued = await listByStatus(db, 'pending');
+    expect(queued).toHaveLength(2);
+    // The photo names must survive the phone's privacy guard, or the PC never gets the pictures.
+    expect(JSON.stringify(queued)).toContain(`${ID}-0.jpg`);
   });
-
-  it('changing the stock count of an item saves an Adjustment, not a new opening stock', async () => {
-    await savePurchaseItem({ ...soap }, 90, NOW);
-    const [item] = await loadTable<PurchaseItem>(db, 'purchase_items');
-    expect(item.opening_quantity).toBe(100);
-    const [adj] = await loadTable<StockMove>(db, 'purchase_stock_moves');
-    expect(adj).toMatchObject({ item_id: soap.id, quantity_added: 0, quantity_removed: 10, reason: 'Adjustment', move_date: '2026-12-20' });
+  it('needs a photo or the amount, and no future date', async () => {
+    await expect(savePurchase(ID, { ...draft, amount: 0, photos: [] }, NOW)).rejects.toThrow(/photo or the amount/);
+    await expect(savePurchase(ID, { ...draft, bill_date: '2026-12-23' }, NOW)).rejects.toThrow(/future/);
+    await savePurchase(ID, { ...draft, amount: 0 }, NOW);
+    expect((await bills())[0].amount).toBe(0);
   });
-
-  it('refuses taking out more than is in stock, and future dates', async () => {
-    await expect(addStockMove({ move_date: '2026-12-20', item_id: soap.id, quantity_added: 0, quantity_removed: 101, reason: 'Consumed', user_name: '', remarks: '' }, NOW)).rejects.toThrow('Only 100 in stock.');
-    await expect(addStockMove({ move_date: '2026-12-21', item_id: soap.id, quantity_added: 5, quantity_removed: 0, reason: 'Purchase', user_name: '', remarks: '' }, NOW)).rejects.toThrow(/future/);
-    await addStockMove({ move_date: '2026-12-20', item_id: soap.id, quantity_added: 0, quantity_removed: 60, reason: 'Consumed', user_name: 'Ambadas', remarks: '' }, NOW);
-    expect(await loadTable(db, 'purchase_stock_moves')).toHaveLength(1);
+  it('Pay later: due until paid, then marked paid that day', async () => {
+    const due = await savePurchase(ID, { ...draft, pay: 'Later' }, NOW);
+    expect(due).toMatchObject({ due: true, paid_on: null });
+    useData.setState({ purchases: [due] });
+    expect(await payPurchase(due, 'Online', NOW)).toMatchObject({ due: false, payment_mode: 'Online', paid_on: '2026-12-22' });
+    // The same through Edit.
+    expect(await savePurchase(ID, { ...draft, pay: 'Cash' }, NOW)).toMatchObject({ due: false, paid_on: '2026-12-22' });
   });
-
-  it('bills need a vendor and total; delete is a soft delete', async () => {
-    await expect(savePurchaseBill({ bill_number: '', vendor: ' ', bill_date: '2026-12-20', invoice_amount: 0, gst_amount: 0, total_amount: 100, payment_status: 'Paid', notes: '' }, NOW)).rejects.toThrow(/vendor/);
-    await savePurchaseBill({ bill_number: 'ST-1', vendor: 'Sai', bill_date: '2026-12-20', invoice_amount: 2000, gst_amount: 360, total_amount: 2360, payment_status: 'Unpaid', notes: '' }, NOW);
-    expect(await loadTable(db, 'purchase_bills')).toHaveLength(1);
-    await deletePurchaseItem(soap.id, NOW);
-    const [item] = await loadTable<PurchaseItem>(db, 'purchase_items');
-    expect(item.deleted_at).toBe(NOW.toISOString());
+  it('delete is a soft delete; deleting a vendor leaves its bills', async () => {
+    const p = await savePurchase(ID, draft, NOW);
+    const [v] = await shops();
+    await deleteVendor(v, NOW);
+    expect((await bills())[0].deleted_at ?? null).toBeNull();
+    await deletePurchase(p, NOW);
+    expect((await bills())[0].deleted_at).toBe(NOW.toISOString());
   });
-
-  it('nothing is written before Purchase has synced', async () => {
+  it('the same vendor is not added twice', async () => {
+    useData.setState({ vendors: [{ id: 'v', name: 'Sai', phone: '' }] });
+    await expect(addVendor(' SAI ', '', NOW)).rejects.toThrow(/already/);
+  });
+  it('nothing is written before the first sync', async () => {
     useData.setState({ purchaseSynced: false });
-    await expect(savePurchaseBill({ bill_number: '', vendor: 'Sai', bill_date: '2026-12-20', invoice_amount: 0, gst_amount: 0, total_amount: 1, payment_status: 'Paid', notes: '' }, NOW)).rejects.toThrow(/not synced/);
+    await expect(savePurchase(ID, draft, NOW)).rejects.toThrow(/not synced/);
   });
+});
+
+it('the PDF says when a bill is not paid', () => {
+  expect(purchaseRows(bill({ due: true }))).toContainEqual(['Payment', 'Pay later (NOT PAID)', true]);
+  expect(purchaseRows(bill({ paid_on: '2026-12-21' }))).toContainEqual(['Payment', 'Cash · paid 21-12-2026', false]);
+  expect(purchaseFileName(bill({ shop: 'साई & Co.' }))).toBe('Purchase-20-12-2026-Co.pdf');
 });

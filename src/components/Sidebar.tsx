@@ -163,7 +163,7 @@ export function Sidebar({
           {/* Main navigation */}
           <div className="overflow-hidden rounded-xl border bg-card">
             <NavItem icon={<Users size={20} />} label="Staff" subtitle="Attendance, salary, advances" onClick={() => go('staff')} />
-            <NavItem icon={<Package size={20} />} label="Inventory" subtitle="Stock, purchase bills, in / out" onClick={() => go('purchase')} />
+            <NavItem icon={<Package size={20} />} label="Inventory" subtitle="Purchase bills with photos" onClick={() => go('purchase')} />
             <NavItem icon={<Settings size={20} />} label="Admin Controls" subtitle="Rates, staff management, settings" onClick={() => go('admin')} />
             <NavItem icon={<Clock size={20} />} label="History" subtitle="Past bookings and changes" onClick={() => go('history')} />
             <NavItem icon={<ChartColumn size={20} />} label="Revenue" subtitle="Daily, monthly, yearly earnings" onClick={() => go('revenue')} />

@@ -91,9 +91,15 @@ function classify(error: { code?: string; message: string }): FetchResult<never>
 }
 
 export async function fetchTable<T extends CloudTable>(table: T): Promise<FetchResult<CloudTables[T]>> {
-  const { data, error } = await client().from(table).select('*');
-  if (error) return classify(error);
-  return { ok: true, rows: (data ?? []) as CloudTables[T][] };
+  // Supabase returns at most 1,000 rows a read; purchase bills grow past that.
+  const rows: CloudTables[T][] = [];
+  for (let from = 0; ; from += 1000) {
+    const base = client().from(table).select('*');
+    const { data, error } = table === 'inventory_purchases' ? await base.order('id').range(from, from + 999) : await base;
+    if (error) return classify(error);
+    rows.push(...((data ?? []) as CloudTables[T][]));
+    if (table !== 'inventory_purchases' || (data ?? []).length < 1000) return { ok: true, rows };
+  }
 }
 
 /**
@@ -640,6 +646,21 @@ export async function setShowQrOnGuestForm(on: boolean, device: string): Promise
     .from('app_settings')
     .upsert({ id: 'default', show_qr_on_guest_form: on, updated_at: new Date().toISOString(), device, source: 'mobile' });
   if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Try again when online.' : error.message);
+}
+
+// ---------- purchase bill photos (private 'purchase-photos' folder, 22 Dec 2026) ----------
+
+const PURCHASE_PHOTO_BUCKET = 'purchase-photos';
+
+export async function uploadPurchasePhoto(name: string, jpeg: Blob): Promise<void> {
+  const { error } = await client().storage.from(PURCHASE_PHOTO_BUCKET).upload(name, jpeg, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw new Error(error.message);
+}
+
+/** null when the cloud does not have it (the lodge PC keeps it after copying). */
+export async function downloadPurchasePhoto(name: string): Promise<Blob | null> {
+  const { data, error } = await client().storage.from(PURCHASE_PHOTO_BUCKET).download(name);
+  return error || !data ? null : data;
 }
 
 // ---------- payment QR images (public 'payment-qr' folder) ----------

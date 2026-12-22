@@ -1,7 +1,7 @@
 {
   "name": "lodge-manager-mobile",
   "private": true,
-  "version": "1.17.0",
+  "version": "1.18.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,6 +19,7 @@
     "@capacitor-community/sqlite": "8.1.1",
     "@capacitor/android": "8.6.2",
     "@capacitor/app": "8.1.2",
+    "@capacitor/camera": "8.2.8",
     "@capacitor/core": "8.6.2",
     "@capacitor/filesystem": "8.1.6",
     "@capacitor/local-notifications": "8.3.1",
