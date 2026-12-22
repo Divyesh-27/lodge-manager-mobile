@@ -219,7 +219,11 @@ export function BookingForm({
     setSaving(true);
     setSaveError(null);
     try {
-      const extras: ExtraCharge[] = values.extraNote.trim() && values.extraAmt > 0 ? [{ desc: values.extraNote.trim(), amt: values.extraAmt }] : [];
+      // The form edits the first charge; any others (added on the PC) are kept, not dropped.
+      const extras: ExtraCharge[] = [
+        ...(values.extraAmt > 0 ? [{ desc: values.extraNote.trim() || 'Extra charge', amt: values.extraAmt }] : []),
+        ...(editing.extras ?? []).slice(1),
+      ];
       const overrides = Object.fromEntries(roomNos.filter((r) => r in rateOverrides).map((r) => [r, rateOverrides[r]]));
       await updateBooking(editing.id, {
         ...values,
@@ -256,7 +260,7 @@ export function BookingForm({
     setSaving(true);
     setSaveError(null);
     try {
-      const extras: ExtraCharge[] = values.extraNote.trim() && values.extraAmt > 0 ? [{ desc: values.extraNote.trim(), amt: values.extraAmt }] : [];
+      const extras: ExtraCharge[] = values.extraAmt > 0 ? [{ desc: values.extraNote.trim() || 'Extra charge', amt: values.extraAmt }] : [];
       const overrides = Object.fromEntries(roomNos.filter((r) => r in rateOverrides).map((r) => [r, rateOverrides[r]]));
       const input: NewBookingInput = { ...values, roomNos, extras, rateModeId, rateOverrides: overrides };
       const saved = await createBooking(input);

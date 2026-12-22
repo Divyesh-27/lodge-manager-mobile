@@ -35,6 +35,19 @@ describe('AC to Non-AC discount on paper (room 209)', { timeout: 30_000 }, () =>
     }
   });
 
+  it('advance receipt: extra charges are listed and added to the balance', async () => {
+    const r = buildAdvanceReceipt({ ...b, adults: 2, children: 1, extras: [{ desc: 'Extra bed', amt: 300 }, { desc: 'Hot water and breakfast for the whole family', amt: 250 }] }, 'ADV-1', snapshot, settings);
+    expect([r.persons, r.days]).toEqual(['3 (2 adults, 1 child)', '2 days']);
+    // 5000 - 1600 + 550 - 3400 paid
+    expect([r.estimatedTotal, r.balance]).toEqual([3950, 550]);
+    const buf = await renderAdvanceReceiptPdf(r, assets);
+    if (out) writeFileSync(join(out, 'receipt-extras.pdf'), Buffer.from(buf));
+    const opts = { ...defaultBillOptions({ ...b, extras: r.extras }, settings, '2026-12-24T10:00') };
+    const bb = { ...b, adults: 2, children: 1, extras: r.extras };
+    const t = computeBill(bb, opts, ctx);
+    if (out) writeFileSync(join(out, 'bill-extras.pdf'), Buffer.from(await renderBillPdf({ booking: bb, billNo: 'M-9', opts, totals: t, gstin: settings.gst_number }, assets)));
+  });
+
   it('final bill: discount shown or the room reads 1700 a night', async () => {
     for (const show of [true, false]) {
       const opts = { ...defaultBillOptions(b, settings, '2026-12-24T10:00'), showDiscountOnInvoice: show, enableGstInvoice: false };

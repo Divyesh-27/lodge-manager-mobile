@@ -26,7 +26,7 @@ const fail = (r: { ok: true } | { ok: false; error: string }) => {
 };
 
 function ready() {
-  if (!useData.getState().purchaseSynced) throw new PurchaseWriteError('Purchase is not synced yet. Connect to the internet and wait for the first sync.');
+  if (!useData.getState().purchaseSynced) throw new PurchaseWriteError('Inventory is not synced yet. Connect to the internet and wait for the first sync.');
 }
 
 async function put<T extends { id: string }>(c: WriteContext, table: CloudTable, row: T, isNew: boolean, now: Date) {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ArrowDown, ArrowUp, BarChart2, FileText, Package, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowDown, ArrowLeftRight, ArrowUp, BarChart2, FileText, Package, Pencil, Plus, Trash2 } from 'lucide-react';
 import { DateField } from '@/components/DateTimeField';
 import { ChipSelect, NumberField, TextField } from '@/components/fields';
 import { ScreenHeader } from '@/components/Placeholder';
@@ -25,13 +25,13 @@ import {
   type PurchasePaymentStatus,
 } from '@/utils/purchaseUtils';
 
-/** Purchase (20 Dec 2026): Mauli Bhoj's Inventory for the lodge, shared with the PC. */
+/** Inventory (named Purchase until 22 Dec 2026): Mauli Bhoj's Inventory for the lodge, shared with the PC. */
 type Tab = 'dash' | 'items' | 'bills' | 'moves' | 'reports';
 const TABS: { v: Tab; label: string; icon: typeof Activity }[] = [
   { v: 'dash', label: 'Overview', icon: Activity },
   { v: 'items', label: 'Items', icon: Package },
   { v: 'bills', label: 'Bills', icon: FileText },
-  { v: 'moves', label: 'In / Out', icon: ArrowUp },
+  { v: 'moves', label: 'In / Out', icon: ArrowLeftRight },
   { v: 'reports', label: 'Reports', icon: BarChart2 },
 ];
 
@@ -71,7 +71,7 @@ export function PurchaseScreen({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-background" style={{ animation: 'slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
-      <ScreenHeader title="Purchase" onBack={onClose}>
+      <ScreenHeader title="Inventory" onBack={onClose}>
         <div className="grid grid-cols-5 gap-1 px-3 pb-2" role="tablist">
           {TABS.map(({ v, label, icon: Icon }) => (
             <button
@@ -89,7 +89,7 @@ export function PurchaseScreen({ onClose }: { onClose: () => void }) {
         </div>
       </ScreenHeader>
       <div key={tab} className="animate-in fade-in min-h-0 flex-1 space-y-3 overflow-y-auto p-4 pb-safe">
-        {!purchaseSynced && cacheLoaded && <Notice tone="warn">Purchase is not synced yet, so nothing can be saved from the phone. Connect to the internet.</Notice>}
+        {!purchaseSynced && cacheLoaded && <Notice tone="warn">Inventory is not synced yet, so nothing can be saved from the phone. Connect to the internet.</Notice>}
         {tab === 'dash' && <Overview go={setTab} />}
         {tab === 'items' && <Items />}
         {tab === 'bills' && <Bills />}
@@ -379,7 +379,7 @@ function Moves() {
   return (
     <>
       <Button className="min-h-[56px] w-full" disabled={!purchaseSynced || purchaseItems.length === 0} onClick={() => { setError(null); setForm({ ...empty }); }}>
-        <ArrowUp size={20} aria-hidden /> Add / take out stock
+        <ArrowLeftRight size={20} aria-hidden /> Add / take out stock
       </Button>
       {purchaseItems.length === 0 && <p className="px-1 text-sm text-muted-foreground">Add an item first.</p>}
       {stockMoves.length === 0 ? (
@@ -390,7 +390,7 @@ function Moves() {
             <li key={m.id} className="flex items-center gap-3 px-4 py-3">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-base font-semibold">{nameOf(m.item_id)?.item_name ?? m.item_name}</span>
-                <span className="block truncate text-sm text-muted-foreground">{[formatDayLabel(m.move_date), m.reason, m.user_name, m.remarks].filter(Boolean).join(' · ')}</span>
+                <span className="block text-sm text-muted-foreground">{[formatDayLabel(m.move_date), m.reason, m.user_name, m.remarks].filter(Boolean).join(' · ')}</span>
               </span>
               {m.quantity_added > 0 && (
                 <span className="flex items-center gap-1 font-bold text-status-available">
@@ -516,7 +516,7 @@ function Reports() {
           use.map(({ item, added, removed }) => (
             <div key={item.id} className="flex justify-between border-b border-border/60 py-1.5 last:border-0">
               <span className="truncate pr-2 font-semibold">{item.item_name}</span>
-              <span className="text-sm">
+              <span className="shrink-0 whitespace-nowrap text-sm">
                 {added > 0 && <span className="text-status-available">+{qty(added)} </span>}
                 {removed > 0 && <span className="text-status-occupied">−{qty(removed)}</span>} {item.unit}
               </span>

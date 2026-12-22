@@ -13,7 +13,7 @@ describe('people', () => {
     expect(peopleLabel({ adults: 1, children: 0 })).toBe('1 adult');
     expect(peopleLabel({ adults: 2, children: 2 })).toBe('2 adults, 2 children');
     expect(personsForBill({ adults: 2, children: 1, persons: '3' })).toBe('3 (2 adults, 1 child)');
-    expect(personsForBill({ adults: 2, children: 0, persons: '2' })).toBe('2');
+    expect(personsForBill({ adults: 2, children: 0, persons: '2' })).toBe('2 (2 adults, 0 children)');
     expect(personsForBill({ persons: '5' })).toBe('5');
   });
 });

@@ -1,6 +1,6 @@
 import { isConvertedToNonAc, roomsWithDetails } from '@/utils/roomLabel';
 import { useData } from '@/data/store';
-import { personsForBill } from '@/data/people';
+import { daysLabel, personsForBill } from '@/data/people';
 import type { Booking, HistoryRecord } from '@/types';
 import type { BillOptions, BillTotals } from '@/billing/bill';
 import { formatDateTime } from '@/lib/datetime';
@@ -58,6 +58,8 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
   leftRows.push(['Mobile:', b.mobile || '-'], ['Address:', b.address || '-']);
   if (b.occupation) leftRows.push(['Occupation:', b.occupation]);
   leftRows.push(['No. of Persons:', personsForBill(b)]);
+  // Each charge has its own row above; the totals carry one short label.
+  const extrasLabel = b.extras.length === 1 && b.extras[0].desc.length <= 24 ? b.extras[0].desc : 'Extra Charges';
 
   let ly = y;
   for (const [label, value] of leftRows) {
@@ -87,6 +89,7 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
     ['Date:', formatDayLabel(opts.checkOutTime.slice(0, 10))],
     ['Check-In:', formatDateTime(opts.checkInTime)],
     ['Check-Out:', formatDateTime(opts.checkOutTime)],
+    ['No. of Days:', daysLabel(opts.days)],
     ['Room No(s):', b.roomNos.join(', ')],
   ];
   rightRows.forEach(([l, v], i) => labelled(pdf, l, v, right, y + i * lineH, 'right'));
@@ -150,7 +153,7 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
   if (t.showBreakupFinal) {
     total('Base Room Rent:', m(showDiscount ? t.originalRoomTotal : t.gstInfo.baseRent));
     if (showDiscount) total(`${shortDiscountLabel(opts.discountReason)}:`, `(-) ${m(b.discount)}`, { color: RED });
-    if (t.extrasTotal > 0) total(`${t.extrasLabel}:`, `+ ${m(t.extrasTotal)}`);
+    if (t.extrasTotal > 0) total(`${extrasLabel}:`, `+ ${m(t.extrasTotal)}`);
     total(`CGST (${t.gstInfo.cgstRate}%):`, m(t.gstInfo.cgstAmount));
     total(`SGST (${t.gstInfo.sgstRate}%):`, m(t.gstInfo.sgstAmount));
     rule(0.3);
@@ -158,7 +161,7 @@ export async function renderBillPdf(bill: BillDoc, assets: PdfAssets): Promise<A
   } else {
     total('Room Charges:', m(showDiscount ? t.originalRoomTotal : t.netRoomTotal));
     if (showDiscount) total(`${shortDiscountLabel(opts.discountReason)}:`, `(-) ${m(b.discount)}`, { color: RED });
-    if (t.extrasTotal > 0) total(`${t.extrasLabel}:`, `+ ${m(t.extrasTotal)}`);
+    if (t.extrasTotal > 0) total(`${extrasLabel}:`, `+ ${m(t.extrasTotal)}`);
     rule(0.3);
     total('Total Amount:', m(t.totalAmount), { bold: true });
   }

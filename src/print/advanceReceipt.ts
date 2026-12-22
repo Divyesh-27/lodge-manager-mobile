@@ -1,15 +1,15 @@
 import { isConvertedToNonAc, roomsWithDetails } from '@/utils/roomLabel';
 import { useData } from '@/data/store';
-import { personsForBill } from '@/data/people';
+import { daysLabel, personsForBill } from '@/data/people';
 import { getBookingRoomTotal } from '@/utils/rateModeUtils';
-import type { AdvancePayment, BookingRateSnapshot, InvoiceSettings } from '@/types';
+import type { AdvancePayment, BookingRateSnapshot, ExtraCharge, InvoiceSettings } from '@/types';
 import { formatDateTime } from '@/lib/datetime';
 
 /**
  * The advance payment receipt, ported from the desktop's
  * src/utils/printAdvanceReceipt.ts. Same header, fields, wording and maths:
  *   roomTotal  = per-night rates x nights (the desktop's getTotalRate() * days)
- *   balance    = roomTotal - advance paid so far
+ *   balance    = roomTotal - discount + extra charges - advance paid so far
  *
  * Differences, on purpose:
  * - Dates are DD-MM-YYYY with a 12-hour time (CLAUDE.md), not the locale's.
@@ -32,7 +32,7 @@ export const HOTEL = {
   address: 'T Point, Renuka Devi Road, Mahurgad, Dist. Nanded – 431721',
 } as const;
 
-export const RECEIPT_FOOTNOTE = '* This is an advance receipt. Final bill will include any extra charges or discounts.';
+export const RECEIPT_FOOTNOTE = '* This is an advance receipt. GST and any extra charges added later will be on the final bill.';
 
 export interface ReceiptBooking {
   id: string;
@@ -50,6 +50,8 @@ export interface ReceiptBooking {
   children?: number;
   checkIn: string;
   days: number;
+  /** Extra charges on the booking: listed and added to the balance (22 Dec 2026). */
+  extras?: ExtraCharge[] | null;
   advancePayments: AdvancePayment[];
 }
 
@@ -62,6 +64,8 @@ export interface AdvanceReceipt {
   /** "201 (1st floor, AC, Double Bed)"; empty when no room has details. */
   roomDetails?: string;
   persons: string;
+  /** "2 days" */
+  days: string;
   date: string;
   checkIn: string;
   payMode: string;
@@ -71,6 +75,9 @@ export interface AdvanceReceipt {
   /** Shown as its own line (0 = no line). */
   discount: number;
   discountLabel: string;
+  extras: ExtraCharge[];
+  /** Room total less discount plus extras; null when roomTotal is null. */
+  estimatedTotal: number | null;
   totalAdvancePaid: number;
   /** null when roomTotal is null. */
   balance: number | null;
@@ -110,6 +117,9 @@ export function buildAdvanceReceipt(
   const discount = Math.max(0, round2(Number(booking.discount) || 0));
   const showDiscount = discount > 0 && (booking.showDiscountOnInvoice ?? true);
 
+  const extras = (booking.extras ?? []).filter((e) => Number(e.amt) > 0).map((e) => ({ desc: e.desc?.trim() || 'Extra charge', amt: round2(Number(e.amt)) }));
+  const estimatedTotal = roomTotal === null ? null : round2(Math.max(0, roomTotal - discount) + extras.reduce((s, e) => s + e.amt, 0));
+
   const gstNumber = settings?.gst_number?.trim() ?? '';
   // The GST number always prints on the advance receipt (18 Dec 2026), when one is set.
   const showGstin = gstNumber !== '';
@@ -125,6 +135,7 @@ export function buildAdvanceReceipt(
       return d === booking.roomNos.join(', ') ? '' : d;
     })(),
     persons: personsForBill(booking),
+    days: daysLabel(days),
     date: formatDateTime(payment.date),
     checkIn: formatDateTime(booking.checkIn),
     payMode: payment.payMode,
@@ -134,8 +145,10 @@ export function buildAdvanceReceipt(
     roomTotal: roomTotal === null ? null : showDiscount ? roomTotal : round2(Math.max(0, roomTotal - discount)),
     discount: roomTotal !== null && showDiscount ? discount : 0,
     discountLabel: shortDiscountLabel(booking.discountReason),
+    extras,
+    estimatedTotal,
     totalAdvancePaid: paidSoFar,
-    balance: roomTotal === null ? null : round2(Math.max(0, roomTotal - discount) - paidSoFar),
+    balance: roomTotal === null ? null : round2(estimatedTotal! - paidSoFar),
   };
 }
 

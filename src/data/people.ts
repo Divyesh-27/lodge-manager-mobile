@@ -31,9 +31,15 @@ export function peopleLabel(p: People): string {
   return `${a}, ${p.children} child${p.children === 1 ? '' : 'ren'}`;
 }
 
-/** For bills and receipts: "3 (2 adults, 1 child)", or just "2" with no children. */
+/** "1 day", "2 days". */
+export const daysLabel = (days: number | string | null | undefined): string => {
+  const d = Math.max(1, Number(days) || 1);
+  return `${d} day${d === 1 ? '' : 's'}`;
+};
+
+/** For bills and receipts: "3 (2 adults, 1 child)". Always split, also with no children: "2 (2 adults, 0 children)". */
 export function personsForBill(b: { adults?: number | null; children?: number | null; persons?: string | number | null }): string {
   if (count(b.adults) === null) return String(b.persons ?? '');
   const p = peopleOf(b);
-  return p.children ? `${personsText(p)} (${peopleLabel(p)})` : personsText(p);
+  return `${personsText(p)} (${p.adults} adult${p.adults === 1 ? '' : 's'}, ${p.children} child${p.children === 1 ? '' : 'ren'})`;
 }

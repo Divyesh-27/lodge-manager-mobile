@@ -33,6 +33,7 @@ export async function renderAdvanceReceiptPdf(r: AdvanceReceipt, assets: PdfAsse
     ['Mobile:', r.mobile],
     ['Room No(s):', r.roomNos],
     ['No. of Persons:', r.persons],
+    ['No. of Days:', r.days],
   ];
   const right: [string, string][] = [
     ['Receipt No:', r.receiptId],
@@ -85,9 +86,25 @@ export async function renderAdvanceReceiptPdf(r: AdvanceReceipt, assets: PdfAsse
     doc.text(value, tRight, y, { align: 'right' });
     y += 11 * PT * 1.8;
   };
-  if (r.roomTotal !== null) totalLine('Estimated Room Total:', receiptMoney(r.roomTotal), false);
+  if (r.roomTotal !== null) totalLine(`Room Total (${r.days}):`, receiptMoney(r.roomTotal), false);
   if (r.roomTotal !== null && r.discount > 0) {
     totalLine(`${r.discountLabel}:`, `(-) ${receiptMoney(r.discount)}`, false, [200, 30, 30]);
+  }
+  for (const e of r.extras) {
+    // A long description is cut so it never runs into the amount.
+    const amount = `(+) ${receiptMoney(e.amt)}`;
+    font(11);
+    const maxW = tRight - tx - doc.getTextWidth(amount) - 4;
+    let label = `${e.desc}:`;
+    while (doc.getTextWidth(label) > maxW && label.length > 4) label = `${label.replace(/…?:$/, '').slice(0, -1).trimEnd()}…:`;
+    totalLine(label, amount, false);
+  }
+  if (r.estimatedTotal !== null && (r.extras.length > 0 || r.discount > 0)) {
+    doc.setDrawColor(150);
+    doc.setLineWidth(0.2);
+    doc.line(tx, y - 11 * PT * 1.25, tRight, y - 11 * PT * 1.25);
+    doc.setDrawColor(0);
+    totalLine('Estimated Total:', receiptMoney(r.estimatedTotal), true);
   }
   totalLine('Total Advance Paid:', `(-) ${receiptMoney(r.totalAdvancePaid)}`, true);
   if (r.balance !== null) {
