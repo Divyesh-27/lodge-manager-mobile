@@ -12,12 +12,14 @@ describe('src/shared is an unchanged copy of reference/logic', () => {
   it('has every reference file', () => {
     expect(files.sort()).toEqual([
       'availabilityUtils.ts',
+      'bookingDateSearch.ts',
       'dateUtils.ts',
       'gstUtils.ts',
       'purchaseUtils.ts',
       'rateModeUtils.ts',
       'roomDayStatus.ts',
       'roomLabel.ts',
+      'roomMarks.ts',
       'salaryCycleUtils.ts',
       'salaryReverse.ts',
       'types.ts',

@@ -322,6 +322,7 @@ export interface AppSettingsRow extends Bookkeeping {
   show_qr_on_guest_form?: boolean | null;
   checkout_time_enabled?: boolean | null;
   checkout_time?: string | null;
+  room_card_view?: string | null;
 }
 
 /** Tables the phone caches, with their row types. */
@@ -349,6 +350,7 @@ export interface CloudTables {
   revenue_daily: RevenueDailyRow;
   inventory_purchases: import('@/utils/purchaseUtils').InventoryPurchase & Bookkeeping;
   inventory_vendors: import('@/utils/purchaseUtils').InventoryVendor & Bookkeeping;
+  room_marks: import('@/utils/roomMarks').RoomMark & Bookkeeping;
 }
 
 export type CloudTable = keyof CloudTables;
@@ -382,6 +384,7 @@ export const CLOUD_TABLES: CloudTable[] = [
   'revenue_daily',
   'inventory_purchases',
   'inventory_vendors',
+  'room_marks',
 ];
 
 /** Inventory (22 Dec 2026): writes stay off until both sync. */
@@ -394,4 +397,4 @@ export const PURCHASE_TABLES = ['inventory_purchases', 'inventory_vendors'] as c
  */
 
 /** Tables that may not exist yet (docs/BACKEND_CONTRACT.md). The UI shows "not synced yet". */
-export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily', 'inventory_purchases', 'inventory_vendors']);
+export const OPTIONAL_TABLES: ReadonlySet<CloudTable> = new Set<CloudTable>(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily', 'inventory_purchases', 'inventory_vendors', 'room_marks']);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
@@ -31,11 +31,14 @@ export function RoomCardsScreen({
   onNewBooking,
   focusRoom = null,
   onFocusDone,
+  topBar,
 }: {
   onNewBooking: (p: BookingPrefill) => void;
   /** Room tapped on the Dashboard: open its sheet for today. */
   focusRoom?: string | null;
   onFocusDone?: () => void;
+  /** The Normal / Room Marker switch. */
+  topBar?: ReactNode;
 }) {
   const today = useToday();
   const rooms = useData((s) => s.rooms);
@@ -193,6 +196,7 @@ export function RoomCardsScreen({
   return (
     <div className="flex h-full flex-col">
       <ScreenHeader title="Room Cards">
+        {topBar}
         <div className="flex items-center justify-between px-2 pb-2">
           <Button variant="ghost" aria-label="Previous day" onClick={() => goToDate(addDays(date, -1), 'left')} className="w-14 press-scale">
             <ChevronLeft size={26} />

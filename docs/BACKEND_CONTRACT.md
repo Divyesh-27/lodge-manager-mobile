@@ -541,3 +541,9 @@ outbox privacy guard strips fields starting with "photo") and
 `inventory_vendors`. Bill photos go to the private `purchase-photos` bucket;
 the lodge PC copies them and clears the cloud copy. The 20 Dec tables
 `purchase_items`, `purchase_bills` and `purchase_stock_moves` are no longer read.
+
+## Room Marker (27 Dec 2026)
+
+`room_marks`: hand-made marks (Reserved / Occupied for some days). Separate
+from bookings: no booking or availability rule may read it.
+`app_settings.room_card_view`: normal, marker or both.

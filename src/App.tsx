@@ -12,7 +12,7 @@ import { BookingsScreen } from '@/screens/BookingsScreen';
 import { CalendarScreen } from '@/screens/CalendarScreen';
 import { DashboardScreen } from '@/screens/DashboardScreen';
 import { StaffScreen } from '@/screens/staff/StaffScreen';
-import { RoomCardsScreen } from '@/screens/roomCards/RoomCardsScreen';
+import { RoomCardsTab } from '@/screens/roomCards/RoomCardsTab';
 import { SignInScreen } from '@/screens/SignInScreen';
 import { AccessDeniedScreen } from '@/screens/AccessDeniedScreen';
 import { RevenueScreen } from '@/screens/revenue/RevenueScreen';
@@ -156,7 +156,7 @@ export default function App() {
     <div className="flex h-full flex-col">
       <main key={tab} className={`min-h-0 flex-1 ${SUPPORTS_VT ? '' : 'screen-in'}`}>
         {tab === 'dashboard' && <DashboardScreen sync={sync} onOpenRoom={openRoom} onOpenRequests={() => setOverlay('requests')} />}
-        {tab === 'rooms' && <RoomCardsScreen onNewBooking={setNewBooking} focusRoom={focusRoom} onFocusDone={() => setFocusRoom(null)} />}
+        {tab === 'rooms' && <RoomCardsTab onNewBooking={setNewBooking} focusRoom={focusRoom} onFocusDone={() => setFocusRoom(null)} />}
         {tab === 'calendar' && <CalendarScreen onNewBooking={setNewBooking} />}
         {tab === 'bookings' && <BookingsScreen onNewBooking={setNewBooking} onReserve={() => setOverlay('reserve')} />}
       </main>

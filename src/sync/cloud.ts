@@ -1,3 +1,5 @@
+import { addDays, todayStr } from '@/utils/roomDayStatus';
+import { MARK_KEEP_DAYS, type RoomCardView } from '@/utils/roomMarks';
 import type { RealtimeChannel, Session } from '@supabase/supabase-js';
 import { supabase, supabaseProblem } from '@/lib/supabase';
 import type { BookingRow, CloudTable, CloudTables, RoomHoldRow } from '@/data/cloudRows';
@@ -94,11 +96,13 @@ export async function fetchTable<T extends CloudTable>(table: T): Promise<FetchR
   // Supabase returns at most 1,000 rows a read; purchase bills grow past that.
   const rows: CloudTables[T][] = [];
   for (let from = 0; ; from += 1000) {
-    const base = client().from(table).select('*');
-    const { data, error } = table === 'inventory_purchases' ? await base.order('id').range(from, from + 999) : await base;
+    const paged = table === 'inventory_purchases' || table === 'room_marks';
+    let base = client().from(table).select('*');
+    if (table === 'room_marks') base = base.gte('start_date', addDays(todayStr(), -MARK_KEEP_DAYS));
+    const { data, error } = paged ? await base.order('id').range(from, from + 999) : await base;
     if (error) return classify(error);
     rows.push(...((data ?? []) as CloudTables[T][]));
-    if (table !== 'inventory_purchases' || (data ?? []).length < 1000) return { ok: true, rows };
+    if (!paged || (data ?? []).length < 1000) return { ok: true, rows };
   }
 }
 
@@ -631,6 +635,14 @@ export async function setCheckoutPolicy(enabled: boolean, time: string, device: 
   const { error } = await client()
     .from('app_settings')
     .upsert({ id: 'default', checkout_time_enabled: enabled, checkout_time: time, updated_at: new Date().toISOString(), device, source: 'mobile' });
+  if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Try again when online.' : error.message);
+}
+
+/** Which room cards every device shows (app_settings): normal, marker or both. */
+export async function setRoomCardView(view: RoomCardView, device: string): Promise<void> {
+  const { error } = await client()
+    .from('app_settings')
+    .upsert({ id: 'default', room_card_view: view, updated_at: new Date().toISOString(), device, source: 'mobile' });
   if (error) throw new Error(/fetch|network/i.test(error.message) ? 'No internet. Try again when online.' : error.message);
 }
 

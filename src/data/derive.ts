@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_RATE_MODES, NORMAL_RATE_MODE_ID } from '@/utils/rateModeUtils';
 import { PURCHASE_TABLES, STAFF_TABLES, type CloudTable, type CloudTables, type PaymentQrRow } from './cloudRows';
 import { purchaseFromRow, vendorFromRow, type InventoryPurchase, type InventoryVendor } from '@/utils/purchaseUtils';
+import { markFromRow, roomCardViewOf, type RoomCardView, type RoomMark } from '@/utils/roomMarks';
 import type { BookingRequestRow } from './bookingRequest';
 import { revenueDayFromRow, type RevenueDay } from './revenueMappers';
 import {
@@ -51,6 +52,11 @@ export interface DerivedData {
   purchases: InventoryPurchase[];
   vendors: InventoryVendor[];
   purchaseSynced: boolean;
+  /** Room Marker (27 Dec 2026): hand-made marks, separate from bookings. */
+  roomMarks: RoomMark[];
+  roomMarksSynced: boolean;
+  /** Which room cards to show (Admin, same on every device). */
+  roomCardView: RoomCardView;
   /** Lodge checkout time from Admin (cloud app_settings); on at 12:00 when not set. */
   checkoutPolicy: CheckoutPolicy;
   rooms: Room[];
@@ -211,7 +217,10 @@ export function deriveData(rows: RowsByTable, missingTables: ReadonlySet<CloudTa
       .map(vendorFromRow)
       .sort((a, b) => a.name.localeCompare(b.name)),
     purchaseSynced: PURCHASE_TABLES.every((t) => !missingTables.has(t)),
+    roomMarks: (rows.room_marks ?? []).filter((r) => !r.deleted_at).map(markFromRow),
+    roomMarksSynced: !missingTables.has('room_marks'),
+    roomCardView: roomCardViewOf(appSettings?.room_card_view),
   };
 }
 
-export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily', ...PURCHASE_TABLES]));
+export const EMPTY_DATA: DerivedData = deriveData({}, new Set(['rate_modes', 'room_mode_rates', 'rate_rules', 'payment_qrs', 'app_settings', 'booking_requests', ...STAFF_TABLES, 'revenue_daily', ...PURCHASE_TABLES, 'room_marks']));

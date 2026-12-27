@@ -1,6 +1,6 @@
 import { CallButton } from '@/components/CallButton';
 import { useMemo, useState } from 'react';
-import { CalendarPlus, CloudUpload, Plus, Search } from 'lucide-react';
+import { CalendarPlus, CloudUpload, Plus, Search, X } from 'lucide-react';
 import { ScreenHeader } from '@/components/Placeholder';
 import { BookingDetailsSheet } from '@/components/BookingDetailsSheet';
 import { Button, Empty, StatusPill } from '@/components/ui';
@@ -11,7 +11,9 @@ import { formatTimeOf } from '@/lib/datetime';
 import { useToday } from '@/lib/useToday';
 import type { BookingPrefill } from '@/screens/booking/BookingForm';
 import { getCheckoutDayStr, normalizeToDayStr } from '@/utils/availabilityUtils';
+import { daysFromQuery, stayCoversDay } from '@/utils/bookingDateSearch';
 import { formatDayLabel } from '@/utils/roomDayStatus';
+import { DateField } from '@/components/DateTimeField';
 
 type Filter = 'active' | 'future' | 'arrivals';
 
@@ -21,13 +23,16 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'arrivals', label: "Today's arrivals" },
 ];
 
-export function filterBookings(list: MobileBooking[], filter: Filter, query: string, today: string): MobileBooking[] {
+export function filterBookings(list: MobileBooking[], filter: Filter, query: string, today: string, onDate = ''): MobileBooking[] {
   const q = query.trim().toLowerCase();
+  // A typed date ("29-12-2026", "29 dec") finds the stays on that day.
+  const typedDays = daysFromQuery(q, today);
   return list.filter((b) => {
     if (filter === 'active' && b.isReservation) return false;
     if (filter === 'future' && !b.isReservation) return false;
     if (filter === 'arrivals' && normalizeToDayStr(b.checkIn) !== today) return false;
-    if (!q) return true;
+    if (onDate && !stayCoversDay(b, onDate)) return false;
+    if (!q || typedDays.some((d) => stayCoversDay(b, d))) return true;
     return b.guestName.toLowerCase().includes(q) || b.mobile.includes(q) || b.roomNos.some((r) => r.toLowerCase().includes(q));
   });
 }
@@ -39,9 +44,11 @@ export function BookingsScreen({ onNewBooking, onReserve }: { onNewBooking: (p: 
   const pendingIds = useData((s) => s.pendingIds);
   const [filter, setFilter] = useState<Filter>('active');
   const [query, setQuery] = useState('');
+  const [pickedDate, setPickedDate] = useState('');
+  const onDate = filter === 'future' ? pickedDate : '';
   const [details, setDetails] = useState<MobileBooking | null>(null);
 
-  const list = useMemo(() => filterBookings(bookings, filter, query, today), [bookings, filter, query, today]);
+  const list = useMemo(() => filterBookings(bookings, filter, query, today, onDate), [bookings, filter, query, today, onDate]);
 
   return (
     <div className="flex h-full flex-col">
@@ -53,7 +60,7 @@ export function BookingsScreen({ onNewBooking, onReserve }: { onNewBooking: (p: 
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Name, mobile or room"
+              placeholder="Name, mobile, room or date"
               className="min-h-touch w-full min-w-0 flex-1 bg-transparent text-base outline-none"
               aria-label="Search bookings"
             />
@@ -73,6 +80,18 @@ export function BookingsScreen({ onNewBooking, onReserve }: { onNewBooking: (p: 
               </button>
             ))}
           </div>
+          {filter === 'future' && (
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <DateField label="Bookings on" value={pickedDate} onChange={setPickedDate} hint={onDate ? `${list.length} found` : 'all dates'} />
+              </div>
+              {onDate && (
+                <button type="button" onClick={() => setPickedDate('')} aria-label="Clear date" className="press-scale flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-lg border bg-background">
+                  <X size={20} aria-hidden />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </ScreenHeader>
 
@@ -80,7 +99,7 @@ export function BookingsScreen({ onNewBooking, onReserve }: { onNewBooking: (p: 
         {!cacheLoaded ? (
           <Empty>Loading…</Empty>
         ) : list.length === 0 ? (
-          <Empty>{bookings.length === 0 ? 'No bookings in the last 30 days.' : 'Nothing matches.'}</Empty>
+          <Empty>{bookings.length === 0 ? 'No bookings in the last 30 days.' : onDate ? `No bookings on ${formatDayLabel(onDate)}.` : 'Nothing matches.'}</Empty>
         ) : (
           <ul className="space-y-2">
             {list.map((b) => (
